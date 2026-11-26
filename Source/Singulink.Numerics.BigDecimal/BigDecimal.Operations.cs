@@ -157,20 +157,34 @@ partial struct BigDecimal
         if (divisor.IsOne)
             return Round(dividend, decimals, mode);
 
-        int exponentChange = Math.Max(0, decimals + 1 + dividend._exponent - divisor._exponent);
-        var scaledDividendMantissa = dividend._mantissa * BigIntegerPow10.Get(exponentChange);
-        var intermediateMantissa = scaledDividendMantissa.Divide(divisor._mantissa, mode);
-        int intermediateExponent = dividend._exponent - divisor._exponent - exponentChange;
+        // The result is round(dividend / divisor * 10^decimals) * 10^-decimals. Scaling the dividend up or the divisor up (depending on the sign of the
+        // exponent shift) keeps the division exact up to a single integer division, so the rounding is done once from the true remainder.
 
-        int extraDigits = -intermediateExponent - decimals;
+        long shift = (long)dividend._exponent - divisor._exponent + decimals;
+        BigInteger scaledDividend;
+        BigInteger scaledDivisor;
 
-        if (extraDigits <= 0)
-            return new BigDecimal(intermediateMantissa, intermediateExponent);
+        if (shift >= 0)
+        {
+            scaledDividend = dividend._mantissa * BigIntegerPow10.Get(checked((int)shift));
+            scaledDivisor = divisor._mantissa;
+        }
+        else if (-shift + divisor._precision > dividend._precision + 1)
+        {
+            // With p and q the digit counts of the dividend and divisor mantissas: |dividend mantissa| < 10^p and |divisor mantissa| * 10^-shift >=
+            // 10^(q - 1 - shift) >= 10^(p + 1), so the scaled quotient is nonzero and below 1/10 in magnitude. Every rounding mode rounds such a value the
+            // same way it rounds 1/3 with the same sign, which avoids building an enormous power of ten. One step earlier the quotient can be exactly 1/2.
 
-        var roundedMantissa = intermediateMantissa.Divide(BigIntegerPow10.Get(extraDigits), mode);
-        int roundedExponent = intermediateExponent + extraDigits;
+            scaledDividend = dividend._mantissa.Sign;
+            scaledDivisor = divisor._mantissa.Sign * 3;
+        }
+        else
+        {
+            scaledDividend = dividend._mantissa;
+            scaledDivisor = divisor._mantissa * BigIntegerPow10.Get(checked((int)-shift));
+        }
 
-        return new BigDecimal(roundedMantissa, roundedExponent);
+        return new BigDecimal(scaledDividend.Divide(scaledDivisor, mode), checked(-decimals));
     }
 
     /// <summary>

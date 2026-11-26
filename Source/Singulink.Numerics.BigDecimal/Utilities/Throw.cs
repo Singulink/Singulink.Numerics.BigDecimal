@@ -32,6 +32,9 @@ namespace Singulink.Numerics.Utilities
         public static T FormatEx<T>(string message) => throw new FormatException(message);
 
         [DoesNotReturn]
+        public static void OverflowEx(string message) => throw new OverflowException(message);
+
+        [DoesNotReturn]
         public static void NotSupportedEx() => throw new NotSupportedException();
 
         [DoesNotReturn]

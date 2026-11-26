@@ -2,8 +2,10 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Singulink.Numerics.Utilities;
 
 namespace Singulink.Numerics;
@@ -24,7 +26,7 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
 
         if (typeof(TOther) == typeof(BigDecimal))
             result = (BigDecimal)(object)value;
-        else if (!TryConvertFromChecked(value, out result) && !TOther.TryConvertToChecked(value, out result))
+        else if (!TryConvertFrom(value, ConversionMode.Checked, out result) && !TOther.TryConvertToChecked(value, out result))
             Throw.NotSupportedEx();
 
         return result;
@@ -41,7 +43,7 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
 
         if (typeof(TOther) == typeof(BigDecimal))
             result = (BigDecimal)(object)value;
-        else if (!TryConvertFrom(value, out result) && !TOther.TryConvertToSaturating(value, out result))
+        else if (!TryConvertFrom(value, ConversionMode.Saturating, out result) && !TOther.TryConvertToSaturating(value, out result))
             Throw.NotSupportedEx();
 
         return result;
@@ -58,23 +60,36 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
 
         if (typeof(TOther) == typeof(BigDecimal))
             result = (BigDecimal)(object)value;
-        else if (!TryConvertFrom(value, out result) && !TOther.TryConvertToTruncating(value, out result))
+        else if (!TryConvertFrom(value, ConversionMode.Truncating, out result) && !TOther.TryConvertToTruncating(value, out result))
             Throw.NotSupportedEx();
 
         return result;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryConvertFromChecked<TOther>(TOther value, out BigDecimal result) where TOther : INumberBase<TOther>
+    private static bool TryConvertFrom<TOther>(TOther value, ConversionMode mode, out BigDecimal result) where TOther : INumberBase<TOther>
     {
+        // Floating-point values use the same number of significant digits as FloatConversion.Truncate (the default for float and double), i.e. the
+        // digits a value of that type reliably carries: 7 for float, 15 for double and 3 for Half.
+
         if (typeof(TOther) == typeof(float))
         {
-            result = (BigDecimal)(float)(object)value;
+            result = FromFloatingPoint((float)(object)value, 7, mode);
             return true;
         }
         else if (typeof(TOther) == typeof(double))
         {
-            result = (BigDecimal)(double)(object)value;
+            result = FromFloatingPoint((double)(object)value, 15, mode);
+            return true;
+        }
+        else if (typeof(TOther) == typeof(Half))
+        {
+            result = FromFloatingPoint((double)(Half)(object)value, 3, mode);
+            return true;
+        }
+        else if (typeof(TOther) == typeof(NFloat))
+        {
+            // NFloat is a double on 64-bit platforms and a float on 32-bit platforms (where widening its value to double is exact).
+            result = FromFloatingPoint(((NFloat)(object)value).Value, NFloat.Size is sizeof(double) ? 15 : 7, mode);
             return true;
         }
         else if (typeof(TOther) == typeof(decimal))
@@ -82,11 +97,18 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
             result = (BigDecimal)(decimal)(object)value;
             return true;
         }
-        else if (typeof(TOther).IsAssignableTo(typeof(IBinaryInteger<>)))
+        else if (typeof(TOther) == typeof(BigInteger))
         {
-            if (TOther.TryConvertToChecked<BigInteger>(value, out var intValue))
+            result = (BigInteger)(object)value;
+            return true;
+        }
+        else if (IsIntegerType<TOther>())
+        {
+            // Integer to BigInteger is always exact, so the mode only matters if a third-party type implements the modes inconsistently.
+
+            if (TryConvert(value, mode, out BigInteger intValue))
             {
-                result = (BigDecimal)intValue;
+                result = intValue;
                 return true;
             }
         }
@@ -95,36 +117,148 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
         return false;
     }
 
-    private static bool TryConvertFrom<TOther>(TOther value, out BigDecimal result) where TOther : INumberBase<TOther>
+    private static bool TryConvertTo<TOther>(BigDecimal value, ConversionMode mode, [MaybeNullWhen(false)] out TOther result) where TOther : INumberBase<TOther>
     {
         if (typeof(TOther) == typeof(float))
         {
-            float actualValue = (float)(object)value;
-            result = float.IsNaN(actualValue) ? Zero : (BigDecimal)actualValue;
+            result = (TOther)(object)(float)value;
             return true;
         }
         else if (typeof(TOther) == typeof(double))
         {
-            double actualValue = (double)(object)value;
-            result = double.IsNaN(actualValue) ? Zero : (BigDecimal)actualValue;
+            result = (TOther)(object)(double)value;
+            return true;
+        }
+        else if (typeof(TOther) == typeof(Half))
+        {
+            // Parsed directly like float and double to avoid double rounding through another floating-point type.
+            result = (TOther)(object)Half.Parse(value.ToString(ToDecimalOrFloatFormat), ToDecimalOrFloatStyle, CultureInfo.InvariantCulture);
+            return true;
+        }
+        else if (typeof(TOther) == typeof(NFloat))
+        {
+            result = (TOther)(object)(NFloat.Size is sizeof(double) ? (NFloat)(double)value : (NFloat)(float)value);
             return true;
         }
         else if (typeof(TOther) == typeof(decimal))
         {
-            result = (BigDecimal)(decimal)(object)value;
+            if (mode is ConversionMode.Checked)
+            {
+                result = (TOther)(object)(decimal)value;
+            }
+            else
+            {
+                // decimal.MaxValue has 29 integer digits: values with more are always out of range and values with fewer can't overflow, so only values
+                // with exactly 29 need to be compared. This avoids comparisons that materialize enormous values (or fail) for extreme exponents.
+
+                long integerDigits = GetIntegerDigitCount(value);
+
+                if (integerDigits > MaxDecimalIntegerDigits)
+                {
+                    result = (TOther)(object)(IsNegative(value) ? decimal.MinValue : decimal.MaxValue);
+                }
+                else if (integerDigits < MaxDecimalIntegerDigits)
+                {
+                    result = (TOther)(object)(decimal)value;
+                }
+                else
+                {
+                    result = value < decimal.MinValue ? (TOther)(object)decimal.MinValue :
+                             value > decimal.MaxValue ? (TOther)(object)decimal.MaxValue :
+                             (TOther)(object)(decimal)value;
+                }
+            }
+
             return true;
         }
-        else if (TOther.IsInteger(value))
+        else if (typeof(TOther) == typeof(BigInteger))
         {
-            if (TOther.TryConvertToChecked<BigInteger>(value, out var integer))
-            {
-                result = (BigDecimal)integer;
-                return true;
-            }
+            result = (TOther)(object)(BigInteger)value;
+            return true;
+        }
+        else if (IsIntegerType<TOther>())
+        {
+            // The fraction is truncated toward zero and the value is then converted from BigInteger, where checked throws on overflow and saturating
+            // clamps. Truncating also clamps since that is what the BCL does for its non-integer types (decimal, double, etc.) in truncating mode;
+            // only integer to integer conversions wrap.
+            //
+            // Fixed-width BCL targets get the integer part with the huge value guard (the target's own conversion then throws or clamps), while other
+            // integer types (e.g. third-party ones) need the exact integer since their range is unknown.
+
+            var intMode = mode is ConversionMode.Truncating ? ConversionMode.Saturating : mode;
+            var intValue = IsFixedWidthIntegerType<TOther>() ? GetFixedWidthIntegerPart(value) : (BigInteger)value;
+            return TryConvert(intValue, intMode, out result);
         }
 
         result = default;
         return false;
+    }
+
+    /// <summary>
+    /// Converts a floating-point value with the same NaN and infinity behavior as <see cref="BigInteger"/>: NaN throws in checked mode and produces zero
+    /// otherwise, and infinities throw in all modes since <see cref="BigDecimal"/> has no maximum value to saturate to.
+    /// </summary>
+    private static BigDecimal FromFloatingPoint(double value, int precision, ConversionMode mode)
+    {
+        if (double.IsNaN(value))
+        {
+            if (mode is ConversionMode.Checked)
+                Throw.OverflowEx("Floating point NaN values cannot be converted to BigDecimal.");
+
+            return Zero;
+        }
+
+        if (double.IsInfinity(value))
+            Throw.OverflowEx("Floating point infinity values cannot be converted to BigDecimal.");
+
+        return FromFloat(value, precision);
+    }
+
+    /// <summary>
+    /// Determines whether <typeparamref name="T"/> is an integer type, i.e. one that cannot represent fractional values.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// This is a property of the type and not the value so that a given type pair either always converts through <see cref="BigInteger"/> or never does,
+    /// so a type that can represent fractions never has its fraction dropped and never converts its integral values only. Non-integer types other than the
+    /// ones handled explicitly can still convert through their own <c>TryConvertTo*</c>/<c>TryConvertFrom*</c> implementations, e.g.
+    /// <see cref="Complex"/> does on some runtimes.</para>
+    /// <para>
+    /// <see cref="BigInteger"/> is handled separately by all callers before this is called, so it is not listed here.</para>
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsIntegerType<T>() where T : INumberBase<T> => IsFixedWidthIntegerType<T>() || IntegerTypeProbe<T>.IsIntegerType;
+
+    /// <summary>
+    /// Determines whether <typeparamref name="T"/> is one of the BCL fixed-width integer types (including <see cref="char"/>).
+    /// </summary>
+    /// <remarks>
+    /// The JIT folds these checks to a constant when <typeparamref name="T"/> is a value type since code is specialized per value type (verified for
+    /// <see cref="int"/> and <see cref="Int128"/> on .NET 8 and .NET 11). Code for reference types is shared between all of them, so there is no such
+    /// guarantee there, but the checks are cheap type handle comparisons.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsFixedWidthIntegerType<T>()
+    {
+        return typeof(T) == typeof(byte) || typeof(T) == typeof(sbyte) || typeof(T) == typeof(short) || typeof(T) == typeof(ushort) ||
+               typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(long) || typeof(T) == typeof(ulong) ||
+               typeof(T) == typeof(nint) || typeof(T) == typeof(nuint) || typeof(T) == typeof(Int128) || typeof(T) == typeof(UInt128) ||
+               typeof(T) == typeof(char);
+    }
+
+    /// <summary>
+    /// Converts between two number types without throwing <see cref="NotSupportedException"/> by trying the conversion implementations of both types,
+    /// the same way <c>TTo.CreateChecked/Saturating/Truncating</c> do.
+    /// </summary>
+    private static bool TryConvert<TFrom, TTo>(TFrom value, ConversionMode mode, [MaybeNullWhen(false)] out TTo result)
+        where TFrom : INumberBase<TFrom>
+        where TTo : INumberBase<TTo>
+    {
+        return mode switch {
+            ConversionMode.Checked => TTo.TryConvertFromChecked(value, out result) || TFrom.TryConvertToChecked(value, out result),
+            ConversionMode.Saturating => TTo.TryConvertFromSaturating(value, out result) || TFrom.TryConvertToSaturating(value, out result),
+            _ => TTo.TryConvertFromTruncating(value, out result) || TFrom.TryConvertToTruncating(value, out result),
+        };
     }
 
     #region Explicit Generic Math Implementations
@@ -260,105 +394,77 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
     static BigDecimal INumberBase<BigDecimal>.MinMagnitudeNumber(BigDecimal x, BigDecimal y) => MinMagnitude(x, y);
 
     /// <inheritdoc />
-    static bool INumberBase<BigDecimal>.TryConvertFromChecked<TOther>(TOther value, out BigDecimal result) => TryConvertFromChecked(value, out result);
+    static bool INumberBase<BigDecimal>.TryConvertFromChecked<TOther>(TOther value, out BigDecimal result)
+    {
+        return TryConvertFrom(value, ConversionMode.Checked, out result);
+    }
 
     /// <inheritdoc />
-    static bool INumberBase<BigDecimal>.TryConvertFromSaturating<TOther>(TOther value, out BigDecimal result) => TryConvertFrom(value, out result);
+    static bool INumberBase<BigDecimal>.TryConvertFromSaturating<TOther>(TOther value, out BigDecimal result)
+    {
+        return TryConvertFrom(value, ConversionMode.Saturating, out result);
+    }
 
     /// <inheritdoc />
-    static bool INumberBase<BigDecimal>.TryConvertFromTruncating<TOther>(TOther value, out BigDecimal result) => TryConvertFrom(value, out result);
+    static bool INumberBase<BigDecimal>.TryConvertFromTruncating<TOther>(TOther value, out BigDecimal result)
+    {
+        return TryConvertFrom(value, ConversionMode.Truncating, out result);
+    }
 
     /// <inheritdoc />
     static bool INumberBase<BigDecimal>.TryConvertToChecked<TOther>(BigDecimal value, [MaybeNullWhen(false)] out TOther result)
     {
-        if (typeof(TOther) == typeof(float))
-        {
-            result = (TOther)(object)(float)value;
-            return true;
-        }
-        else if (typeof(TOther) == typeof(double))
-        {
-            result = (TOther)(object)(double)value;
-            return true;
-        }
-        else if (typeof(TOther) == typeof(decimal))
-        {
-            result = (TOther)(object)(decimal)value;
-            return true;
-        }
-        else if (typeof(TOther).IsAssignableTo(typeof(IBinaryInteger<>)))
-        {
-            var intValue = (BigInteger)value;
-            return TOther.TryConvertFromChecked(intValue, out result);
-        }
-
-        result = default;
-        return false;
+        return TryConvertTo(value, ConversionMode.Checked, out result);
     }
 
     /// <inheritdoc />
     static bool INumberBase<BigDecimal>.TryConvertToSaturating<TOther>(BigDecimal value, [MaybeNullWhen(false)] out TOther result)
     {
-        if (typeof(TOther) == typeof(float))
-        {
-            result = (TOther)(object)(float)value;
-            return true;
-        }
-        else if (typeof(TOther) == typeof(double))
-        {
-            result = (TOther)(object)(double)value;
-            return true;
-        }
-        else if (typeof(TOther) == typeof(decimal))
-        {
-            result = value < decimal.MinValue ? (TOther)(object)decimal.MinValue :
-                     value > decimal.MaxValue ? (TOther)(object)decimal.MaxValue :
-                     (TOther)(object)(decimal)value;
-
-            return true;
-        }
-        else if (typeof(TOther).IsAssignableTo(typeof(IBinaryInteger<>)))
-        {
-            var intValue = (BigInteger)value;
-            return TOther.TryConvertFromSaturating(intValue, out result);
-        }
-
-        result = default;
-        return false;
+        return TryConvertTo(value, ConversionMode.Saturating, out result);
     }
 
     /// <inheritdoc />
     static bool INumberBase<BigDecimal>.TryConvertToTruncating<TOther>(BigDecimal value, [MaybeNullWhen(false)] out TOther result)
     {
-        if (typeof(TOther) == typeof(float))
-        {
-            result = (TOther)(object)(float)value;
-            return true;
-        }
-        else if (typeof(TOther) == typeof(double))
-        {
-            result = (TOther)(object)(double)value;
-            return true;
-        }
-        else if (typeof(TOther) == typeof(decimal))
-        {
-            result = value < decimal.MinValue ? (TOther)(object)decimal.MinValue :
-                     value > decimal.MaxValue ? (TOther)(object)decimal.MaxValue :
-                     (TOther)(object)(decimal)value;
-
-            return true;
-        }
-        else if (typeof(TOther).IsAssignableTo(typeof(IBinaryInteger<>)))
-        {
-            var intValue = (BigInteger)value;
-            return TOther.TryConvertFromTruncating(intValue, out result);
-        }
-
-        result = default;
-        return false;
+        return TryConvertTo(value, ConversionMode.Truncating, out result);
     }
 
     #endregion
+
+    private enum ConversionMode
+    {
+        Checked,
+        Saturating,
+        Truncating,
+    }
+
+    /// <summary>
+    /// Determines once per type whether a type that is not a known BCL integer type (e.g. a third-party one) is an integer type.
+    /// </summary>
+    /// <remarks>
+    /// Testing for <see cref="IBinaryInteger{TSelf}"/> isn't possible without reflection (<c>Type.GetInterfaces</c>/<c>MakeGenericType</c>, which is not
+    /// trimming/AOT friendly) since <typeparamref name="T"/> does not satisfy its self-referencing constraint, so the type is probed instead: integer
+    /// division of one by two produces an integer for any integer type, while any type that can represent fractions produces one half. A type where one
+    /// plus one is zero (e.g. modulo 2 arithmetic) or where the probe throws is treated as not being an integer type, so conversions then fall back to the
+    /// type's own conversion implementations (if any) instead of throwing.
+    /// </remarks>
+    private static class IntegerTypeProbe<T> where T : INumberBase<T>
+    {
+        public static readonly bool IsIntegerType = Probe();
+
+        private static bool Probe()
+        {
+            try
+            {
+                var two = T.One + T.One;
+                return !T.IsZero(two) && T.IsInteger(T.One / two);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
 }
 
 #endif

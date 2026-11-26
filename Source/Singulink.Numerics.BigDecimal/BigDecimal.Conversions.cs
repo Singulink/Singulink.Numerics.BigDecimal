@@ -18,6 +18,15 @@ partial struct BigDecimal
     private const string FromFloatFormat = "G";
     private const NumberStyles FromFloatStyle = NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent | NumberStyles.AllowLeadingSign;
 
+    // The largest fixed-width integer value (UInt128.MaxValue) has 39 digits, so any value with more integer digits than that is out of range for every
+    // fixed-width integer type. Conversions to those types substitute this sentinel (with the value's sign) instead of materializing the integer.
+    private const int MaxFixedWidthIntegerDigits = 39;
+
+    // The number of integer digits in decimal.MaxValue.
+    private const int MaxDecimalIntegerDigits = 29;
+
+    private static readonly BigInteger FixedWidthOverflowSentinel = BigInteger.Pow(10, MaxFixedWidthIntegerDigits);
+
     #region Conversions to BigDecimal
 
     /// <summary>
@@ -99,48 +108,52 @@ partial struct BigDecimal
     /// </summary>
     public static explicit operator BigInteger(BigDecimal value)
     {
+        // Avoids building a power of ten (which can be enormous or fail for extreme exponents) when the result is known to be zero.
+        if (GetIntegerDigitCount(value) <= 0)
+            return BigInteger.Zero;
+
         return value._exponent < 0 ? value._mantissa / BigIntegerPow10.Get(-value._exponent) : value._mantissa * BigIntegerPow10.Get(value._exponent);
     }
 
     /// <summary>
     /// Defines an explicit conversion from a <see cref="BigDecimal"/> value to a <see cref="byte"/>.
     /// </summary>
-    public static explicit operator byte(BigDecimal value) => (byte)(BigInteger)value;
+    public static explicit operator byte(BigDecimal value) => (byte)GetFixedWidthIntegerPart(value);
 
     /// <summary>
     /// Defines an explicit conversion from a <see cref="BigDecimal"/> value to a <see cref="sbyte"/>.
     /// </summary>
-    public static explicit operator sbyte(BigDecimal value) => (sbyte)(BigInteger)value;
+    public static explicit operator sbyte(BigDecimal value) => (sbyte)GetFixedWidthIntegerPart(value);
 
     /// <summary>
     /// Defines an explicit conversion from a <see cref="BigDecimal"/> value to a <see cref="short"/>.
     /// </summary>
-    public static explicit operator short(BigDecimal value) => (short)(BigInteger)value;
+    public static explicit operator short(BigDecimal value) => (short)GetFixedWidthIntegerPart(value);
 
     /// <summary>
     /// Defines an explicit conversion from a <see cref="BigDecimal"/> value to a <see cref="ushort"/>.
     /// </summary>
-    public static explicit operator ushort(BigDecimal value) => (ushort)(BigInteger)value;
+    public static explicit operator ushort(BigDecimal value) => (ushort)GetFixedWidthIntegerPart(value);
 
     /// <summary>
     /// Defines an explicit conversion from a <see cref="BigDecimal"/> value to a <see cref="int"/>.
     /// </summary>
-    public static explicit operator int(BigDecimal value) => (int)(BigInteger)value;
+    public static explicit operator int(BigDecimal value) => (int)GetFixedWidthIntegerPart(value);
 
     /// <summary>
     /// Defines an explicit conversion from a <see cref="BigDecimal"/> value to a <see cref="uint"/>.
     /// </summary>
-    public static explicit operator uint(BigDecimal value) => (uint)(BigInteger)value;
+    public static explicit operator uint(BigDecimal value) => (uint)GetFixedWidthIntegerPart(value);
 
     /// <summary>
     /// Defines an explicit conversion from a <see cref="BigDecimal"/> value to a <see cref="long"/>.
     /// </summary>
-    public static explicit operator long(BigDecimal value) => (long)(BigInteger)value;
+    public static explicit operator long(BigDecimal value) => (long)GetFixedWidthIntegerPart(value);
 
     /// <summary>
     /// Defines an explicit conversion from a <see cref="BigDecimal"/> value to a <see cref="ulong"/>.
     /// </summary>
-    public static explicit operator ulong(BigDecimal value) => (ulong)(BigInteger)value;
+    public static explicit operator ulong(BigDecimal value) => (ulong)GetFixedWidthIntegerPart(value);
 
     /// <summary>
     /// Defines an explicit conversion from a <see cref="BigDecimal"/> value to a <see cref="float"/>.
@@ -198,6 +211,7 @@ partial struct BigDecimal
         };
     }
 
+    // Precision 3 is used for Half values by the generic math conversions.
     private static BigDecimal FromFloat(double value, int precision)
     {
         if (double.IsNaN(value))
@@ -206,7 +220,7 @@ partial struct BigDecimal
         if (double.IsNegativeInfinity(value) || double.IsPositiveInfinity(value))
             Throw.ArgumentOutOfRangeEx(nameof(value), "Floating point infinity values cannot be converted to BigDecimal.");
 
-        Debug.Assert(precision is 0 or 7 or 9 or 15 or 17, "unexpected precision value");
+        Debug.Assert(precision is 0 or 3 or 7 or 9 or 15 or 17, "unexpected precision value");
 
         unchecked
         {
@@ -272,7 +286,11 @@ partial struct BigDecimal
                 int extraDigits = digits - precision;
 
                 if (extraDigits <= 0)
-                    return new BigDecimal(resultMantissa, resultExponent, digits);
+                {
+                    // Integers with a positive binary exponent (e.g. 100) can have trailing zeros that must be removed so the value is normalized like
+                    // every other BigDecimal (equality, hash codes and precision depend on it).
+                    return trimTrailingZeros ? new BigDecimal(resultMantissa, resultExponent) : new BigDecimal(resultMantissa, resultExponent, digits);
+                }
 
                 resultMantissa = resultMantissa.Divide(BigIntegerPow10.Get(extraDigits));
                 resultExponent += extraDigits;
@@ -284,6 +302,25 @@ partial struct BigDecimal
 
             return new BigDecimal(resultMantissa, resultExponent, resultMantissa.CountDigits());
         }
+    }
+
+    /// <summary>
+    /// Gets the number of digits before the decimal point, which is zero or negative if the magnitude of the value is less than 1. This is cheap since the
+    /// precision is stored, and it uses <see langword="long"/> arithmetic because the sum can exceed the range of <see langword="int"/>.
+    /// </summary>
+    private static long GetIntegerDigitCount(BigDecimal value) => value._mantissa.IsZero ? 0 : (long)value._precision + value._exponent;
+
+    /// <summary>
+    /// Gets the integer part of the value (truncated toward zero) for a conversion to a fixed-width integer type, or a sentinel with the same sign that is
+    /// out of range for every fixed-width integer type if the value has too many integer digits, so that the conversion throws or saturates promptly
+    /// instead of building a potentially enormous integer first.
+    /// </summary>
+    private static BigInteger GetFixedWidthIntegerPart(BigDecimal value)
+    {
+        if (GetIntegerDigitCount(value) > MaxFixedWidthIntegerDigits)
+            return value._mantissa.Sign < 0 ? -FixedWidthOverflowSentinel : FixedWidthOverflowSentinel;
+
+        return (BigInteger)value;
     }
 
     #endregion
