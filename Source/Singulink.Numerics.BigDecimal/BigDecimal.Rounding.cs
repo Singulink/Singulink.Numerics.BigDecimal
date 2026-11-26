@@ -11,6 +11,7 @@ partial struct BigDecimal
     /// <summary>
     /// Discards any fractional digits, effectively rounding towards zero.
     /// </summary>
+#pragma warning disable SA1315 // Parameter names should match inherited names: public API, a rename would break callers using named arguments
     public static BigDecimal Truncate(BigDecimal value)
     {
         if (value._exponent >= 0)
@@ -18,6 +19,7 @@ partial struct BigDecimal
 
         return new BigDecimal(value._mantissa / BigIntegerPow10.Get(-value._exponent), 0);
     }
+#pragma warning restore SA1315
 
     /// <summary>
     /// Truncates the number to the given precision by removing any extra least significant digits.
@@ -38,6 +40,7 @@ partial struct BigDecimal
     /// <summary>
     /// Rounds down to the nearest integral value.
     /// </summary>
+#pragma warning disable SA1315 // Parameter names should match inherited names: public API, a rename would break callers using named arguments
     public static BigDecimal Floor(BigDecimal value)
     {
         var result = Truncate(value);
@@ -47,10 +50,12 @@ partial struct BigDecimal
 
         return result;
     }
+#pragma warning restore SA1315
 
     /// <summary>
     /// Rounds up to the nearest integral value.
     /// </summary>
+#pragma warning disable SA1315 // Parameter names should match inherited names: public API, a rename would break callers using named arguments
     public static BigDecimal Ceiling(BigDecimal value)
     {
         var result = Truncate(value);
@@ -60,6 +65,7 @@ partial struct BigDecimal
 
         return result;
     }
+#pragma warning restore SA1315
 
     /// <summary>
     /// Rounds the value to the nearest integer using the given rounding mode.

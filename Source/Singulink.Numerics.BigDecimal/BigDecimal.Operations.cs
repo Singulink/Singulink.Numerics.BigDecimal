@@ -8,9 +8,9 @@ namespace Singulink.Numerics;
 
 #pragma warning disable CS1591 // Missing XML comment for publicly visible type or member
 
-/// <summary>
+/// <content>
 /// Contains operator implementations for <see cref="BigDecimal"/>.
-/// </summary>
+/// </content>
 partial struct BigDecimal
 {
     public static BigDecimal operator +(BigDecimal value) => value;
@@ -50,6 +50,7 @@ partial struct BigDecimal
         return new BigDecimal(left._mantissa * right._mantissa, left._exponent + right._exponent);
     }
 
+#pragma warning disable SA1315 // Parameter names should match inherited names: public API, a rename would break callers using named arguments
     public static BigDecimal operator /(BigDecimal dividend, BigDecimal divisor)
     {
         if (TryDivideExact(dividend, divisor, out var result))
@@ -57,6 +58,7 @@ partial struct BigDecimal
 
         return Divide(dividend, divisor, MaxExtendedDivisionPrecision);
     }
+#pragma warning restore SA1315
 
     public static BigDecimal operator %(BigDecimal left, BigDecimal right) => left - (right * Floor(left / right));
 
