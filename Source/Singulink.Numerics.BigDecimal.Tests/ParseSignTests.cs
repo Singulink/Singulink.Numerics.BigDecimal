@@ -84,7 +84,19 @@ public class ParseSignTests
         foreach (var info in infos)
         {
             foreach (string input in new[] { "-5", "9000-", "-1.5", "--$902" })
-                Assert.IsFalse(BigDecimal.TryParse(input, AllStyles, info, out _), input);
+            {
+                // Currency styles accept both decimal separators, so a hyphen-minus that is one of them is the decimal separator there ("-5" is 0.5).
+                bool success = BigDecimal.TryParse(input, AllStyles, info, out var result);
+
+                if (info.NumberDecimalSeparator is not "-" && info.CurrencyDecimalSeparator is not "-")
+                    Assert.IsFalse(success, input);
+                else if (input is "-5")
+                    Oracle.AssertValue(0.5m, result, input);
+                else if (input is "9000-")
+                    Oracle.AssertValue(9000m, result, input);
+                else
+                    Assert.IsFalse(success, input);
+            }
 
             Oracle.AssertValue(-5, 0, BigDecimal.Parse("\u22125", AllStyles, info), "\u22125");
         }

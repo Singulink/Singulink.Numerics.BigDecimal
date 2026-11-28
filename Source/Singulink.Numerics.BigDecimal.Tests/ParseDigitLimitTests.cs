@@ -197,6 +197,9 @@ public class ParseDigitLimitTests
         var kroner = (NumberFormatInfo)Invariant.NumberFormat.Clone();
         kroner.CurrencySymbol = "kr.";
 
+        // Currency input accepts the "'" currency group separator and, without a currency symbol before the digits, the "," number group separator.
+        var differing = ParseGroupSeparatorTests.CreateDifferingGroupSeparators();
+
         // (input, style, format info, expected result: a value, "overflow" or "format")
         (string Input, NumberStyles Style, NumberFormatInfo Info, string Expected)[] cases = [
             // Invalid characters among more characters than the limit.
@@ -226,6 +229,15 @@ public class ParseDigitLimitTests
             ("1,234" + Repeat(",000", 10) + "E-5", NumberStyles.Number | NumberStyles.AllowExponent, Invariant.NumberFormat, "1234E25"),
             ("." + new string('7', L - 2) + "kr.", NumberStyles.Currency, kroner, "777777777777777777E-18"),
             ("0." + new string('0', L + 5) + "1", NumberStyles.Float, Invariant.NumberFormat, "1E-26"),
+
+            // Both group separators of currency input count the same, and the number group separator is invalid after a currency symbol before the digits.
+            ("1" + Repeat("'234", 3) + Repeat(",234", 4), NumberStyles.Currency, differing, "overflow"),
+            ("$1" + Repeat("'234", 7), NumberStyles.Currency, differing, "overflow"),
+            ("1" + Repeat("'000", 5) + Repeat(",000", 5), NumberStyles.Currency, differing, "1E30"),
+            ("1" + Repeat(",000", 5) + Repeat("'000", 5) + " $", NumberStyles.Currency, differing, "1E30"),
+            ("1,234'567" + Repeat(",000", 10) + ".5", NumberStyles.Currency, differing, "overflow"),
+            ("$1" + Repeat("'000", 5) + Repeat(",000", 5), NumberStyles.Currency, differing, "format"),
+            ("1" + Repeat(",234", 6) + "'x", NumberStyles.Currency, differing, "format"),
         ];
 
         foreach (var (input, style, info, expected) in cases)
@@ -279,6 +291,7 @@ public class ParseDigitLimitTests
         // Nor is one that only ends the decimal separator ("." with a ".." separator), even where the input ends with both.
         var dots = (NumberFormatInfo)Invariant.NumberFormat.Clone();
         dots.NumberDecimalSeparator = "..";
+        dots.CurrencyDecimalSeparator = "..";
         dots.CurrencySymbol = ".";
         FirstParseAttempt("5..".AsSpan(), NumberStyles.Currency, dots, (int)Limit, false, out _, out _, out bool stoppedAtDot);
         Assert.IsFalse(stoppedAtDot);
@@ -295,7 +308,7 @@ public class ParseDigitLimitTests
         string input = "1" + Repeat(",000", Groups);
 
         var count = (CountWholeDigits)typeof(BigDecimal).GetMethod("TryCountWholeDigits", BindingFlags.NonPublic | BindingFlags.Static)!.CreateDelegate(typeof(CountWholeDigits));
-        Assert.IsTrue(count(input.AsSpan(), ",", out long digits, out long mantissaDigits, out int significantLength, out bool usedRuntimeRule));
+        Assert.IsTrue(count(input.AsSpan(), ",", null, default, out long digits, out long mantissaDigits, out int significantLength, out bool usedRuntimeRule));
         Assert.AreEqual((Groups * 3L) + 1, digits);
         Assert.AreEqual(1, mantissaDigits);
         Assert.AreEqual(1, significantLength);
@@ -375,11 +388,18 @@ public class ParseDigitLimitTests
             foreach (string input in Texts())
             {
                 bool expected = BigInteger.TryParse(input, style, info, out var value);
-                bool actual = count(input.AsSpan(), separator, out long digits, out long mantissaDigits, out int significantLength, out _);
+                var destination = new char[input.Length];
+                bool actual = count(input.AsSpan(), separator, null, destination, out long digits, out long mantissaDigits, out int significantLength, out _);
                 failures.Check(actual == expected, () => $"'{Escape(input)}' with separator '{shownSeparator}': BigInteger {expected}, scanner {actual}");
 
                 if (!actual || !expected)
                     continue;
+
+                // The digits copied without the separators are those of the value.
+                string copied = new(destination, 0, (int)digits);
+                failures.Check(
+                    copied == (value.IsZero ? string.Empty : BigInteger.Abs(value).ToString(Invariant)),
+                    () => $"'{Escape(input)}' with separator '{shownSeparator}': value {value}, copied digits '{copied}'");
 
                 // The digits are those of the value, its mantissa digits those without trailing zeros, and the text up to the significant length parses to
                 // the value without them.
@@ -467,5 +487,12 @@ public class ParseDigitLimitTests
         out bool stoppedAtSymbolEndingWithSeparator);
 
     private delegate bool CountWholeDigits(
-        ReadOnlySpan<char> s, string? groupSeparator, out long digits, out long mantissaDigits, out int significantLength, out bool usedRuntimeRule);
+        ReadOnlySpan<char> s,
+        string? groupSeparator,
+        string? alternateGroupSeparator,
+        Span<char> destination,
+        out long digits,
+        out long mantissaDigits,
+        out int significantLength,
+        out bool usedRuntimeRule);
 }

@@ -26,7 +26,9 @@ partial struct BigDecimal
     /// Converts the string representation of a number to its decimal equivalent.
     /// </summary>
     /// <param name="s">The string representation of the number to convert.</param>
-    /// <param name="style">A combination of <see cref="NumberStyles"/> values that indicate the styles that can be parsed.</param>
+    /// <param name="style">A combination of <see cref="NumberStyles"/> values that indicate the styles that can be parsed. With <see
+    /// cref="NumberStyles.AllowCurrencySymbol"/>, the currency decimal and group separators are used and, like <see cref="decimal"/> parsing, the number decimal
+    /// and group separators are also accepted until a currency symbol is found before the number.</param>
     /// <param name="provider">A format provider that supplies culture-specific parsing information.</param>
     /// <exception cref="FormatException"><paramref name="s"/> is not in a format compliant with <paramref name="style"/>.</exception>
     /// <exception cref="OverflowException"><paramref name="s"/> represents a value whose exponent is out of range once it is combined with the digits (i.e.
@@ -63,7 +65,9 @@ partial struct BigDecimal
     /// Converts the string representation of a number to its decimal equivalent.
     /// </summary>
     /// <param name="s">The string representation of the number to convert.</param>
-    /// <param name="style">A combination of <see cref="NumberStyles"/> values that indicate the styles that can be parsed.</param>
+    /// <param name="style">A combination of <see cref="NumberStyles"/> values that indicate the styles that can be parsed. With <see
+    /// cref="NumberStyles.AllowCurrencySymbol"/>, the currency decimal and group separators are used and, like <see cref="decimal"/> parsing, the number decimal
+    /// and group separators are also accepted until a currency symbol is found before the number.</param>
     /// <param name="provider">A format provider that supplies culture-specific parsing information.</param>
     /// <param name="result">The parsed decimal value if parsing was successful, otherwise zero.</param>
     /// <returns><see langword="true"/> if parsing was successful, otherwise <see langword="false"/>.</returns>
@@ -127,6 +131,14 @@ partial struct BigDecimal
         bool allowThousands = style.HasAllFlags(NumberStyles.AllowThousands);
 
         var formatInfo = NumberFormatInfo.GetInstance(provider);
+
+        // Currency styles use the currency separators and, like decimal parsing, also accept the number separators where they differ until a currency symbol
+        // is found before the digits. At each position the decimal separators are matched before the group separators and the currency separators before the
+        // number separators. The separators are read from the format info where they are used: keeping them in locals that the local functions share costs a
+        // write barrier for each of them on every parse.
+        bool groupSeparatorsDiffer = allowCurrencySymbol && allowThousands && SeparatorsDiffer(formatInfo.CurrencyGroupSeparator, formatInfo.NumberGroupSeparator);
+        bool acceptNumberDecimalSeparator = allowCurrencySymbol && SeparatorsDiffer(formatInfo.CurrencyDecimalSeparator, formatInfo.NumberDecimalSeparator);
+        bool acceptNumberGroupSeparator = groupSeparatorsDiffer;
 
         const StringComparison Ordinal = StringComparison.Ordinal;
         bool hasCurrencySymbol = false;
@@ -204,7 +216,7 @@ partial struct BigDecimal
 
         bool TryParseStart(ref ReadOnlySpan<char> s)
         {
-            while (s.Length > 0 && !char.IsDigit(s[0]) && !s.StartsWith(formatInfo.NumberDecimalSeparator.AsSpan(), Ordinal))
+            while (s.Length > 0 && !char.IsDigit(s[0]) && !StartsWithDecimalSeparator(s))
             {
                 if (allowCurrencySymbol && s.StartsWith(formatInfo.CurrencySymbol.AsSpan(), Ordinal))
                 {
@@ -213,6 +225,9 @@ partial struct BigDecimal
 
                     hasCurrencySymbol = true;
                     s = s[formatInfo.CurrencySymbol.Length..];
+
+                    acceptNumberDecimalSeparator = false;
+                    acceptNumberGroupSeparator = false;
                 }
                 else if (allowLeadingSign && StartsWithSign(s, out int parsedSign, out int signLength))
                 {
@@ -261,7 +276,7 @@ partial struct BigDecimal
 
         bool TryParseEnd(ref ReadOnlySpan<char> s)
         {
-            while (s.Length > 0 && !char.IsDigit(s[^1]) && (!s.EndsWith(formatInfo.NumberDecimalSeparator.AsSpan(), Ordinal) || EndsWithUnparsedSymbol(s)))
+            while (s.Length > 0 && !char.IsDigit(s[^1]) && (!EndsWithDecimalSeparator(s) || EndsWithUnparsedSymbol(s)))
             {
                 if (allowCurrencySymbol && s.EndsWith(formatInfo.CurrencySymbol.AsSpan(), Ordinal))
                 {
@@ -303,7 +318,7 @@ partial struct BigDecimal
                 string symbol = formatInfo.CurrencySymbol;
 
                 return allowCurrencySymbol && !hasCurrencySymbol && symbol.Length > 0 && s.EndsWith(symbol.AsSpan(), Ordinal) &&
-                    symbol.EndsWith(formatInfo.NumberDecimalSeparator, Ordinal);
+                    EndsWithDecimalSeparator(symbol.AsSpan());
             }
 
             bool EndsWithSign(ReadOnlySpan<char> s, out int sign, out int signLength)
@@ -417,6 +432,19 @@ partial struct BigDecimal
                 string decimalSeparator = allowCurrencySymbol ? formatInfo.CurrencyDecimalSeparator : formatInfo.NumberDecimalSeparator;
                 int decimalIndex = s.IndexOf(decimalSeparator.AsSpan(), Ordinal);
 
+                // The first decimal separator of either kind is the one, and the currency decimal separator if both start there.
+                if (acceptNumberDecimalSeparator)
+                {
+                    string numberDecimalSeparator = formatInfo.NumberDecimalSeparator;
+                    int numberIndex = s.IndexOf(numberDecimalSeparator.AsSpan(), Ordinal);
+
+                    if (numberIndex >= 0 && (decimalIndex < 0 || numberIndex < decimalIndex))
+                    {
+                        decimalIndex = numberIndex;
+                        decimalSeparator = numberDecimalSeparator;
+                    }
+                }
+
                 if (decimalIndex >= 0)
                 {
                     f = s[(decimalIndex + decimalSeparator.Length)..];
@@ -454,7 +482,10 @@ partial struct BigDecimal
             s = s.TrimEnd('0');
             int exponent = preTrimLength - s.Length;
 
-            var (wholeStyle, wholeFormatInfo) = GetWholeStyleAndInfo();
+            // The runtime's integer parsing only accepts the number group separator, so the digits of currency input whose group separators differ are
+            // copied without the group separators instead, which the scanner matches like the runtime does (see TryCountWholeDigits).
+            bool copyDigits = groupSeparatorsDiffer;
+            var wholeStyle = allowThousands && !copyDigits ? NumberStyles.AllowThousands : NumberStyles.None;
 
             if (EndsWithNullTerminator(s))
             {
@@ -468,12 +499,14 @@ partial struct BigDecimal
             // exponent instead of being parsed, and if that text is not valid then the parsing below rejects it.
             bool mustCount = tooManyDigits || s.Length + (long)exponent + fractionalDigits > digitLimit;
 
-            if (mustCount || (allowThousands && s[^1] is < '0' or > '9'))
+            if (mustCount || copyDigits || (allowThousands && s[^1] is < '0' or > '9'))
             {
-                string? groupSeparator = allowThousands ? wholeFormatInfo.NumberGroupSeparator : null;
-                bool countedValid = TryCountWholeDigits(s, groupSeparator, out long digits, out long mantissaDigits, out int significantLength, out bool usedRuntimeRule);
+                string? groupSeparator = allowThousands ? GetGroupSeparator() : null;
+                string? numberGroupSeparator = acceptNumberGroupSeparator ? formatInfo.NumberGroupSeparator : null;
+                bool countedValid = TryCountWholeDigits(
+                    s, groupSeparator, numberGroupSeparator, default, out long digits, out long mantissaDigits, out int significantLength, out bool usedRuntimeRule);
 
-                if (mustCount)
+                if (mustCount || copyDigits)
                 {
                     if (!countedValid)
                     {
@@ -490,8 +523,8 @@ partial struct BigDecimal
                 }
 
                 // Below the limit the runtime's parsing decides whenever the result depends on a matching rule that differs between runtimes, which the
-                // scanner probes but which is not worth relying on where the runtime can decide quickly.
-                if (countedValid && (mustCount || !usedRuntimeRule))
+                // scanner probes but which is not worth relying on where the runtime can decide quickly (it cannot where the digits are copied).
+                if (countedValid && (mustCount || copyDigits || !usedRuntimeRule))
                 {
                     if (mantissaDigits is 0)
                     {
@@ -504,7 +537,7 @@ partial struct BigDecimal
                 }
             }
 
-            if (!TryParseInteger(s, wholeStyle, wholeFormatInfo, out var mantissa))
+            if (!(copyDigits ? TryParseWithoutGroupSeparators(s, out var mantissa) : TryParseInteger(s, wholeStyle, formatInfo, out mantissa)))
             {
                 result = null;
                 return false;
@@ -519,21 +552,15 @@ partial struct BigDecimal
 
             return true;
 
-            (NumberStyles Style, NumberFormatInfo FormatInfo) GetWholeStyleAndInfo()
+            // Parses the digits of valid text from its first nonzero digit on, which are copied without the group separators.
+            bool TryParseWithoutGroupSeparators(ReadOnlySpan<char> s, out BigInteger result)
             {
-                if (allowThousands)
-                {
-                    if (allowCurrencySymbol && formatInfo.CurrencyGroupSeparator != formatInfo.NumberGroupSeparator)
-                    {
-                        return (NumberStyles.AllowThousands, CurrencyGroupFormatInfos.Get(formatInfo));
-                    }
-                    else
-                    {
-                        return (NumberStyles.AllowThousands, formatInfo);
-                    }
-                }
+                const int MaxStackLength = 128;
+                Span<char> digits = s.Length <= MaxStackLength ? stackalloc char[MaxStackLength] : new char[s.Length];
+                string? numberGroupSeparator = acceptNumberGroupSeparator ? formatInfo.NumberGroupSeparator : null;
+                TryCountWholeDigits(s, formatInfo.CurrencyGroupSeparator, numberGroupSeparator, digits, out long count, out _, out _, out _);
 
-                return (NumberStyles.None, formatInfo);
+                return TryParseInteger(digits[..(int)count], NumberStyles.None, provider, out result);
             }
         }
 
@@ -557,6 +584,16 @@ partial struct BigDecimal
         }
 
         bool EndsWithNullTerminator(ReadOnlySpan<char> s) => s.Length > 0 && s[^1] == '\0';
+
+        string GetDecimalSeparator() => allowCurrencySymbol ? formatInfo.CurrencyDecimalSeparator : formatInfo.NumberDecimalSeparator;
+
+        string GetGroupSeparator() => allowCurrencySymbol ? formatInfo.CurrencyGroupSeparator : formatInfo.NumberGroupSeparator;
+
+        bool StartsWithDecimalSeparator(ReadOnlySpan<char> s) =>
+            s.StartsWith(GetDecimalSeparator().AsSpan(), Ordinal) || (acceptNumberDecimalSeparator && s.StartsWith(formatInfo.NumberDecimalSeparator.AsSpan(), Ordinal));
+
+        bool EndsWithDecimalSeparator(ReadOnlySpan<char> s) =>
+            s.EndsWith(GetDecimalSeparator().AsSpan(), Ordinal) || (acceptNumberDecimalSeparator && s.EndsWith(formatInfo.NumberDecimalSeparator.AsSpan(), Ordinal));
 
         bool HyphenIsNegativeSign()
         {
@@ -595,39 +632,10 @@ partial struct BigDecimal
     }
 
     /// <summary>
-    /// Provides copies of format infos with the currency group separator as the number group separator, which the whole part of currency input is parsed
-    /// with. The copies are cached per format info so that parsing does not clone it every time.
+    /// Determines whether two separators differ. Separators are almost always a single character, which is compared faster than strings are.
     /// </summary>
-    private static class CurrencyGroupFormatInfos
-    {
-#pragma warning disable IDE0028 // Simplify collection initialization (not supported on netstandard2.0)
-        private static readonly ConditionalWeakTable<NumberFormatInfo, NumberFormatInfo> Copies = new();
-#pragma warning restore IDE0028
-
-        public static NumberFormatInfo Get(NumberFormatInfo info)
-        {
-            if (Copies.TryGetValue(info, out var copy))
-            {
-                // A format info that is not read-only may have changed since it was copied. The copy is only used to parse with NumberStyles.AllowThousands
-                // (and to count digits with its group separator), which reads no field but the number group separator on .NET Framework and .NET (the signs,
-                // decimal separators and currency symbol are only read with the styles that allow them, which a test checks), so refreshing that field is
-                // enough. It is only written if it changed, since other threads may be parsing with the copy.
-                string groupSeparator = info.CurrencyGroupSeparator;
-
-                if (!info.IsReadOnly && copy.NumberGroupSeparator != groupSeparator)
-                    copy.NumberGroupSeparator = groupSeparator;
-
-                return copy;
-            }
-
-            return Copies.GetValue(info, static original => {
-                var copy = (NumberFormatInfo)original.Clone();
-                copy.NumberGroupSeparator = original.CurrencyGroupSeparator;
-
-                return copy;
-            });
-        }
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool SeparatorsDiffer(string a, string b) => a.Length is 1 && b.Length is 1 ? a[0] != b[0] : a != b;
 
     /// <summary>
     /// Determines whether a hyphen-minus in the input matches the negative sign of the culture, which is the case if the negative sign is a single minus sign
@@ -703,6 +711,10 @@ partial struct BigDecimal
     /// <param name="s">The text of the whole part.</param>
     /// <param name="groupSeparator">The group separator, which is accepted anywhere after the first digit, or <see langword="null"/> if group separators are not
     /// allowed.</param>
+    /// <param name="alternateGroupSeparator">Another group separator that is accepted where <paramref name="groupSeparator"/> does not match (the number group
+    /// separator of currency input, like <see cref="decimal"/> parsing accepts it), or <see langword="null"/>.</param>
+    /// <param name="destination">Receives the digits from the first nonzero digit on (<paramref name="digits"/> of them) without the group separators, unless
+    /// it is empty. It must be as long as <paramref name="s"/> otherwise.</param>
     /// <param name="digits">The number of digits from the first nonzero digit on, or zero if there is none.</param>
     /// <param name="mantissaDigits">The number of digits from the first to the last nonzero digit, or zero if there is none.</param>
     /// <param name="significantLength">The length of the text up to and including the last nonzero digit, which parses to the mantissa digits.</param>
@@ -710,21 +722,21 @@ partial struct BigDecimal
     /// i.e. a separator with a null character, a space-like character matched to a different one or null characters after the number.</param>
     /// <returns><see langword="true"/> if the text is valid, otherwise <see langword="false"/>.</returns>
     private static bool TryCountWholeDigits(
-        ReadOnlySpan<char> s, string? groupSeparator, out long digits, out long mantissaDigits, out int significantLength, out bool usedRuntimeRule)
+        ReadOnlySpan<char> s,
+        string? groupSeparator,
+        string? alternateGroupSeparator,
+        Span<char> destination,
+        out long digits,
+        out long mantissaDigits,
+        out int significantLength,
+        out bool usedRuntimeRule)
     {
         // Like the number parsing of the runtime: a digit is accepted first, otherwise a group separator if a digit came before it, and the text must have a
         // digit. Some runtimes match separators only up to their first null character.
 
         usedRuntimeRule = false;
-        int nullIndex = groupSeparator?.IndexOf('\0') ?? -1;
-
-        if (nullIndex >= 0)
-        {
-            usedRuntimeRule = true;
-
-            if (GroupSeparatorMatching.NullEndsSeparator)
-                groupSeparator = groupSeparator!.Substring(0, nullIndex);
-        }
+        groupSeparator = GetMatchedSeparator(groupSeparator, ref usedRuntimeRule);
+        alternateGroupSeparator = GetMatchedSeparator(alternateGroupSeparator, ref usedRuntimeRule);
 
         bool hasDigit = false;
         long count = 0;
@@ -750,10 +762,18 @@ partial struct BigDecimal
                 {
                     count++;
                 }
+
+                if (count > 0 && !destination.IsEmpty)
+                    destination[(int)count - 1] = c;
             }
             else if (hasDigit && groupSeparator is { Length: > 0 } && GroupSeparatorMatching.StartsWithGroupSeparator(s[i..], groupSeparator, ref usedRuntimeRule))
             {
                 i += groupSeparator.Length;
+            }
+            else if (hasDigit && alternateGroupSeparator is { Length: > 0 } &&
+                GroupSeparatorMatching.StartsWithGroupSeparator(s[i..], alternateGroupSeparator, ref usedRuntimeRule))
+            {
+                i += alternateGroupSeparator.Length;
             }
             else if (hasDigit && GroupSeparatorMatching.TrailingNullsAllowed && s[i..].TrimStart('\0').Length is 0)
             {
@@ -768,6 +788,17 @@ partial struct BigDecimal
 
         digits = count;
         return hasDigit;
+
+        static string? GetMatchedSeparator(string? separator, ref bool usedRuntimeRule)
+        {
+            int nullIndex = separator?.IndexOf('\0') ?? -1;
+
+            if (nullIndex < 0)
+                return separator;
+
+            usedRuntimeRule = true;
+            return GroupSeparatorMatching.NullEndsSeparator ? separator!.Substring(0, nullIndex) : separator;
+        }
     }
 
     /// <summary>

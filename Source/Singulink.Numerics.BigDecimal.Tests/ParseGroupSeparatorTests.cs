@@ -1,15 +1,14 @@
 ﻿using System;
 using System.Globalization;
 using System.Linq;
-using System.Numerics;
-using System.Reflection;
 
 namespace Singulink.Numerics.Tests;
 
 /// <summary>
 /// Tests group separators that follow leading zeros (i.e. "0,001"), which used to fail to parse because the leading zeros were removed before the group
 /// separator aware parsing. The results are compared with <see cref="decimal"/> parsing. Also tests currency input with a currency group separator that
-/// differs from the number group separator, whose whole part is parsed with a cached copy of the format info.
+/// differs from the number group separator, where like decimal parsing the number group separator is also accepted without a currency symbol before the
+/// number, and the digits are parsed without the group separators.
 /// </summary>
 [PrefixTestClass]
 public class ParseGroupSeparatorTests
@@ -105,8 +104,8 @@ public class ParseGroupSeparatorTests
     [TestMethod]
     public void CurrencyGroupSeparatorThatDiffers()
     {
-        // The whole part of currency input is parsed with a cached copy of the format info that has the currency group separator as the number group
-        // separator, and parsing again (with the cached copy) or with a new copy of the format info (which is not cached yet) gives the same results.
+        // Both group separators are accepted until a currency symbol is found before the number, and parsing again or with a new copy of the format info
+        // gives the same results, which are those of decimal parsing.
         foreach (var info in new[] { NumberFormatInfo.ReadOnly(CreateDifferingGroupSeparators()), CreateDifferingGroupSeparators() })
         {
             for (int i = 0; i < 3; i++)
@@ -117,7 +116,11 @@ public class ParseGroupSeparatorTests
 
                     Oracle.AssertValue(1, 0, BigDecimal.Parse("0'001", style, info), context);
                     Oracle.AssertValue(1234, 0, BigDecimal.Parse("$1'234", style, info), context);
-                    Assert.IsFalse(BigDecimal.TryParse("1,234", style, info, out _), context);
+                    Oracle.AssertValue(1234, 0, BigDecimal.Parse("1,234", style, info), context);
+                    Oracle.AssertValue(1234567, 0, BigDecimal.Parse("1,234'567", style, info), context);
+                    Oracle.AssertValue(1234567, 0, BigDecimal.Parse("1'234,567$", style, info), context);
+                    Assert.IsFalse(BigDecimal.TryParse("$1,234", style, info, out _), context);
+                    Assert.IsFalse(BigDecimal.TryParse("$1'234,567", style, info, out _), context);
 
                     // The styles with a decimal point also allow signs and white space.
                     if ((style & NumberStyles.AllowDecimalPoint) is not 0)
@@ -134,6 +137,10 @@ public class ParseGroupSeparatorTests
 
                         Assert.AreEqual(BigDecimal.TryParse(s, style, copy, out var expected), success, $"'{s}', {context}");
                         Assert.AreEqual(expected, actual, $"'{s}', {context}");
+                        Assert.AreEqual(decimal.TryParse(s, style, info, out decimal d), success, $"'{s}', {context}: decimal");
+
+                        if (success)
+                            Oracle.AssertValue(d, actual, $"'{s}', {context}: decimal");
                     }
                 }
             }
@@ -147,23 +154,27 @@ public class ParseGroupSeparatorTests
         var currency = NumberStyles.Currency;
 
         Oracle.AssertValue(1234, 0, BigDecimal.Parse("1'234", currency, info), "initial");
+        Oracle.AssertValue(1234, 0, BigDecimal.Parse("1,234", currency, info), "initial");
 
         info.CurrencyGroupSeparator = "_";
 
         Oracle.AssertValue(1234567, 0, BigDecimal.Parse("1_234_567", currency, info), "currency '_'");
+        Oracle.AssertValue(1234567, 0, BigDecimal.Parse("1,234_567", currency, info), "currency '_'");
         Assert.IsFalse(BigDecimal.TryParse("1'234", currency, info, out _), "currency '_'");
 
-        // The currency and number group separators are the same and then differ again with a changed number group separator, which currency input does not
-        // use.
+        // The currency and number group separators are the same and then differ again with a changed number group separator, which currency input only
+        // accepts without a currency symbol before the number.
         info.NumberGroupSeparator = "_";
 
         Oracle.AssertValue(1234567, 0, BigDecimal.Parse("1_234_567", currency, info), "both '_'");
         Oracle.AssertValue(1234567, 0, BigDecimal.Parse("1_234_567", NumberStyles.Number, info), "both '_'");
+        Assert.IsFalse(BigDecimal.TryParse("1,234", currency, info, out _), "both '_'");
 
         info.NumberGroupSeparator = "'";
 
         Oracle.AssertValue(1234567, 0, BigDecimal.Parse("1_234_567", currency, info), "currency '_', number '''");
-        Assert.IsFalse(BigDecimal.TryParse("1'234", currency, info, out _), "currency '_', number '''");
+        Oracle.AssertValue(1234, 0, BigDecimal.Parse("1'234", currency, info), "currency '_', number '''");
+        Assert.IsFalse(BigDecimal.TryParse("$1'234", currency, info, out _), "currency '_', number '''");
         Oracle.AssertValue(1234567, 0, BigDecimal.Parse("1'234'567", NumberStyles.Number, info), "currency '_', number '''");
         Assert.IsFalse(BigDecimal.TryParse("1_234", NumberStyles.Number, info, out _), "currency '_', number '''");
 
@@ -175,14 +186,22 @@ public class ParseGroupSeparatorTests
         info.CurrencyGroupSeparator = ",";
 
         Oracle.AssertValue(1234567, 0, BigDecimal.Parse("1,234,567", currency, info), "currency ',', number '''");
-        Assert.IsFalse(BigDecimal.TryParse("1'234", currency, info, out _), "currency ',', number '''");
+        Oracle.AssertValue(1234, 0, BigDecimal.Parse("1'234", currency, info), "currency ',', number '''");
+        Oracle.AssertValue(1234, 0, BigDecimal.Parse("$1,234", currency, info), "currency ',', number '''");
+        Assert.IsFalse(BigDecimal.TryParse("$1'234", currency, info, out _), "currency ',', number '''");
+
+        // A changed number decimal separator is accepted like the number group separator.
+        info.NumberDecimalSeparator = ";";
+
+        Oracle.AssertValue(12345, -1, BigDecimal.Parse("1'234;5", currency, info), "number decimal ';'");
+        Oracle.AssertValue(12345, -1, BigDecimal.Parse("1,234.5", currency, info), "number decimal ';'");
+        Assert.IsFalse(BigDecimal.TryParse("$1,234;5", currency, info, out _), "number decimal ';'");
     }
 
     [TestMethod]
     public void OtherChangesOfMutableInfo()
     {
-        // Only the group separator of the cached copy is refreshed, so changes to the other fields must not change the results compared with a new copy of the
-        // format info.
+        // Parsing reads the format info every time, so changes to it give the results of a new copy of the format info.
         var info = CreateDifferingGroupSeparators();
         Action<NumberFormatInfo>[] changes = [
             i => i.NumberDecimalSeparator = ",",
@@ -220,66 +239,38 @@ public class ParseGroupSeparatorTests
         }
     }
 
-    [TestMethod]
-    public void IntegerParsingOnlyReadsTheGroupSeparator()
-    {
-        // The cached copy is only refreshed with the group separator, which is only safe if the runtime's BigInteger parsing with AllowThousands reads no
-        // other field. Changing all the other string fields (to a digit and to the group separator) must not change any result.
-        string[] inputs = ["1'234", "1'2'3", "0'001", "1''2", "'1", "1'", "12345", "-1", "+1", "1.5", "1,5", "1 ", " 1", "(1)", "$1", "1e5", "1%", "NaN", "∞", "1'000\0", "١٢"];
-        var original = (NumberFormatInfo)NumberFormatInfo.InvariantInfo.Clone();
-        original.NumberGroupSeparator = "'";
-
-        foreach (string value in new[] { "1", "'", "$" })
-        {
-            var changed = (NumberFormatInfo)original.Clone();
-
-            foreach (var property in typeof(NumberFormatInfo).GetProperties(BindingFlags.Public | BindingFlags.Instance))
-            {
-                if (property.PropertyType == typeof(string) && property.CanWrite && property.Name is not nameof(NumberFormatInfo.NumberGroupSeparator))
-                    property.SetValue(changed, value);
-            }
-
-            changed.NumberGroupSizes = [1, 2];
-            changed.NumberDecimalDigits = 7;
-            changed.DigitSubstitution = DigitShapes.NativeNational;
-
-            foreach (string s in inputs)
-            {
-                bool expectedSuccess = BigInteger.TryParse(s, NumberStyles.AllowThousands, original, out var expected);
-                bool success = BigInteger.TryParse(s, NumberStyles.AllowThousands, changed, out var actual);
-
-                Assert.AreEqual(expectedSuccess, success, $"'{s}', fields changed to '{value}'");
-                Assert.AreEqual(expected, actual, $"'{s}', fields changed to '{value}'");
-            }
-        }
-    }
-
 #if NET
     [TestMethod]
-    public void CurrencyGroupSeparatorThatDiffersDoesNotCloneEveryTime()
+    public void ParsingDoesNotAllocateFormatInfos()
     {
-        // Allocation is compared with a format info whose group separators are the same: cloning a NumberFormatInfo on every parse allocates hundreds of bytes.
+        // Currency input allocates as much as number input with the same separators, and as much with a currency group separator that differs (also with
+        // both group separators in the input): cloning a NumberFormatInfo on every parse allocates hundreds of bytes.
         var differing = NumberFormatInfo.ReadOnly(CreateDifferingGroupSeparators());
         var same = (NumberFormatInfo)differing.Clone();
         same.NumberGroupSeparator = same.CurrencyGroupSeparator;
         same = NumberFormatInfo.ReadOnly(same);
 
-        double differingBytes = GetAllocatedBytesPerParse(differing);
-        double sameBytes = GetAllocatedBytesPerParse(same);
+        double numberBytes = GetAllocatedBytesPerParse("1'234'567.89", NumberStyles.Number, same);
+        double sameBytes = GetAllocatedBytesPerParse("1'234'567.89 $", NumberStyles.Currency, same);
+        double differingBytes = GetAllocatedBytesPerParse("1'234'567.89 $", NumberStyles.Currency, differing);
+        double mixedBytes = GetAllocatedBytesPerParse("1,234'567.89", NumberStyles.Currency, differing);
+        string message = $"bytes per parse: {numberBytes} number, {sameBytes} currency, {differingBytes} differing group separators, {mixedBytes} both";
 
-        Assert.IsTrue(differingBytes - sameBytes < 64, $"{differingBytes} bytes per parse with differing group separators, {sameBytes} with the same ones");
+        Assert.IsTrue(sameBytes - numberBytes < 64, message);
+        Assert.IsTrue(differingBytes - sameBytes < 64, message);
+        Assert.IsTrue(mixedBytes - sameBytes < 64, message);
 
-        static double GetAllocatedBytesPerParse(NumberFormatInfo info)
+        static double GetAllocatedBytesPerParse(string s, NumberStyles style, NumberFormatInfo info)
         {
             const int Count = 2000;
 
             for (int i = 0; i < 100; i++)
-                _ = BigDecimal.Parse("1'234'567.89 $", NumberStyles.Currency, info);
+                _ = BigDecimal.Parse(s, style, info);
 
             long before = GC.GetAllocatedBytesForCurrentThread();
 
             for (int i = 0; i < Count; i++)
-                _ = BigDecimal.Parse("1'234'567.89 $", NumberStyles.Currency, info);
+                _ = BigDecimal.Parse(s, style, info);
 
             return (GC.GetAllocatedBytesForCurrentThread() - before) / (double)Count;
         }

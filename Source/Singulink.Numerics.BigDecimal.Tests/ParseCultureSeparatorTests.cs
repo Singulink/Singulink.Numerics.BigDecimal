@@ -17,9 +17,6 @@ namespace Singulink.Numerics.Tests;
 /// <remarks>
 /// <para>The inputs avoid the known differences between BigDecimal and decimal parsing that don't depend on the group separator:</para>
 /// <list type="bullet">
-/// <item>Currency styles for format infos whose number and currency separators differ: decimal also accepts the number separators there and BigDecimal only the
-/// currency separators. Where the number decimal separator equals the currency group separator (en-AT and similar), decimal treats it as a decimal separator
-/// and BigDecimal as a group separator ("88,572" is 88.572 and 88572), and decimal cannot parse the "C" format output of such cultures.</item>
 /// <item>Whitespace: BigDecimal trims any Unicode whitespace around signs and currency symbols, decimal only tabs, line breaks and spaces, and BigDecimal
 /// accepts whitespace between a leading sign and the digits ("- 5").</item>
 /// <item>Group separators that are trailing, leading or directly after the decimal separator, which decimal accepts and BigDecimal rejects.</item>
@@ -80,12 +77,6 @@ public class ParseCultureSeparatorTests
             {
                 foreach (var style in Styles)
                 {
-                    bool currency = (style & NumberStyles.AllowCurrencySymbol) is not 0;
-
-                    // See the remarks about currency styles for format infos whose number and currency separators differ.
-                    if (currency && (info.NumberDecimalSeparator != info.CurrencyDecimalSeparator || info.NumberGroupSeparator != info.CurrencyGroupSeparator))
-                        continue;
-
                     foreach (var (s, whole) in GetInputs(info, typed))
                     {
                         bool decimalSuccess = decimal.TryParse(s, style, info, out decimal expected);
@@ -115,7 +106,7 @@ public class ParseCultureSeparatorTests
         failures.AssertNone();
 
         // Every runtime matches at least the separator of the culture itself and a regular space to U+00A0, so many of the inputs parse.
-        Assert.AreEqual(3915, cases);
+        Assert.AreEqual(4275, cases);
         Assert.IsTrue(accepted > cases / 5, $"only {accepted} of {cases} inputs parsed");
 #if NET9_0_OR_GREATER || NETFRAMEWORK
         Assert.AreEqual(0, bigIntegerRejected, "BigInteger rejected whole parts that decimal accepted");
@@ -125,7 +116,9 @@ public class ParseCultureSeparatorTests
     [TestMethod]
     public void TheirOwnSeparatorsParse()
     {
-        // Input with the separators of the culture itself parses on every runtime, in number and currency styles.
+        // Input with the separators of the culture itself parses on every runtime, in number and currency styles, except currency input without a currency
+        // symbol before the number if the currency group separator is the number decimal separator, which is then read as the decimal separator like
+        // decimal parsing does.
         foreach (var (name, info) in Cultures)
         {
             string g = info.NumberGroupSeparator;
@@ -140,8 +133,19 @@ public class ParseCultureSeparatorTests
             string cd = info.CurrencyDecimalSeparator;
             string symbol = info.CurrencySymbol;
 
-            Oracle.AssertValue(123456, -2, BigDecimal.Parse($"1{cg}234{cd}56 {symbol}", NumberStyles.Currency, info), name);
-            Oracle.AssertValue(123456, -2, BigDecimal.Parse($"1{cg}234{cd}56\u00A0{symbol}", NumberStyles.Currency, info), name);
+            foreach (string s in new[] { $"1{cg}234{cd}56 {symbol}", $"1{cg}234{cd}56\u00A0{symbol}" })
+            {
+                if (cg == d)
+                {
+                    Assert.IsFalse(decimal.TryParse(s, NumberStyles.Currency, info, out _), name);
+                    Assert.IsFalse(BigDecimal.TryParse(s, NumberStyles.Currency, info, out _), name);
+                }
+                else
+                {
+                    Oracle.AssertValue(123456, -2, BigDecimal.Parse(s, NumberStyles.Currency, info), name);
+                }
+            }
+
             Oracle.AssertValue(-123456, -2, BigDecimal.Parse($"{n}{symbol}1{cg}234{cd}56", NumberStyles.Currency, info), name);
             Oracle.AssertValue(-123456, -2, BigDecimal.Parse($"({symbol} 1{cg}234{cd}56)", NumberStyles.Currency, info), name);
         }
@@ -152,6 +156,7 @@ public class ParseCultureSeparatorTests
     {
         var random = new Random(91);
         int cases = 0;
+        int parsed = 0;
 
         foreach (var (name, info) in Cultures)
         {
@@ -170,11 +175,20 @@ public class ParseCultureSeparatorTests
                         var value = new BigDecimal(mantissa, -2);
                         string s = value.ToString("C2", copy);
                         string context = $"{name} +{positivePattern} -{negativePattern} '{Escape(s)}'";
-                        Oracle.AssertValue(mantissa, -2, BigDecimal.Parse(s, NumberStyles.Currency, copy), context);
 
-                        // See the remarks about the number decimal separator being the currency group separator.
-                        if (copy.NumberDecimalSeparator != copy.CurrencyGroupSeparator)
-                            Oracle.AssertValue(decimal.Parse(s, NumberStyles.Currency, copy), BigDecimal.Parse(s, NumberStyles.Currency, copy), context + " decimal");
+                        // Like decimal parsing, the "C" output of cultures whose number decimal separator is the currency group separator (en-AT and en-FI
+                        // on ICU) does not parse with a group separator and no currency symbol before the number, where it is read as a decimal separator.
+                        if (decimal.TryParse(s, NumberStyles.Currency, copy, out decimal expected))
+                        {
+                            Oracle.AssertValue(mantissa, -2, BigDecimal.Parse(s, NumberStyles.Currency, copy), context);
+                            Oracle.AssertValue(expected, BigDecimal.Parse(s, NumberStyles.Currency, copy), context + " decimal");
+                            parsed++;
+                        }
+                        else
+                        {
+                            Assert.IsFalse(BigDecimal.TryParse(s, NumberStyles.Currency, copy, out _), context);
+                            Assert.IsTrue(copy.NumberDecimalSeparator == copy.CurrencyGroupSeparator && s.Contains(copy.CurrencyGroupSeparator), context);
+                        }
 
                         s = value.ToString("N2", copy);
                         Oracle.AssertValue(mantissa, -2, BigDecimal.Parse(s, NumberStyles.Number | NumberStyles.AllowParentheses, copy), $"{name} '{Escape(s)}'");
@@ -185,9 +199,80 @@ public class ParseCultureSeparatorTests
         }
 
         Assert.AreEqual(Cultures.Length * 4 * 16 * 5, cases);
+        Assert.IsTrue(parsed > cases * 9 / 10, $"only {parsed} of {cases} parsed");
     }
 
-    // Inputs with the typed group separator and their whole part. Currency styles are only used where the currency separators equal the number separators.
+    /// <summary>
+    /// Pins how currency styles read the separators of cultures whose currency separators differ from their number separators: like decimal parsing, the
+    /// number separators are also accepted without a currency symbol before the number, and where the number decimal separator is the currency group
+    /// separator (en-AT on ICU) it is a decimal separator then, so that neither the currency nor the number format of a number with group separators parses.
+    /// The format infos mirror the cultures, which are also checked where the runtime has them with the same separators.
+    /// </summary>
+    [TestMethod]
+    public void CurrencyStylesAcceptTheNumberSeparatorsLikeDecimal()
+    {
+        (string Culture, string Mirror, string Input, string? Expected)[] cases = [
+            ("de-AT", "de-AT", "1\u00A0234,56", "1234.56"),
+            ("fr-CH", "fr-CH", "1234,56", "1234.56"),
+            ("en-AT", "en-AT (ICU)", "1234,56", "1234.56"),
+            ("en-AT", "en-AT (ICU)", "1,234.56", null),
+            ("en-AT", "en-AT (ICU)", "1.234,56", null),
+        ];
+
+        int realCultures = 0;
+
+        foreach (var (culture, mirror, input, expected) in cases)
+        {
+            var mirrorInfo = Array.Find(Cultures, c => c.Name == mirror).Info;
+            var infos = new List<NumberFormatInfo> { mirrorInfo };
+
+            if (TryGetCultureFormat(culture) is { } real && HasSameSeparators(real, mirrorInfo))
+            {
+                infos.Add(real);
+                realCultures++;
+            }
+
+            foreach (var info in infos)
+            {
+                string context = $"{culture} '{Escape(input)}' ({(info == mirrorInfo ? "mirror" : "culture")})";
+
+                if (expected is null)
+                {
+                    Assert.ThrowsExactly<FormatException>(() => decimal.Parse(input, NumberStyles.Any, info), context);
+                    Assert.ThrowsExactly<FormatException>(() => BigDecimal.Parse(input, NumberStyles.Any, info), context);
+                }
+                else
+                {
+                    Assert.AreEqual(decimal.Parse(expected, CultureInfo.InvariantCulture), decimal.Parse(input, NumberStyles.Any, info), context);
+                    Assert.AreEqual(FormattingTestData.ParseValue(expected), BigDecimal.Parse(input, NumberStyles.Any, info), context);
+                }
+            }
+        }
+
+        // .NET Framework has these cultures, with other separators for en-AT, and the test project runs in invariant globalization mode on .NET.
+#if NETFRAMEWORK
+        Assert.IsTrue(realCultures >= 2, $"only {realCultures} real cultures checked");
+#endif
+
+        static NumberFormatInfo? TryGetCultureFormat(string name)
+        {
+            try
+            {
+                return CultureInfo.GetCultureInfo(name).NumberFormat;
+            }
+            catch (CultureNotFoundException)
+            {
+                return null;
+            }
+        }
+
+        static bool HasSameSeparators(NumberFormatInfo a, NumberFormatInfo b) =>
+            a.NumberDecimalSeparator == b.NumberDecimalSeparator && a.NumberGroupSeparator == b.NumberGroupSeparator &&
+            a.CurrencyDecimalSeparator == b.CurrencyDecimalSeparator && a.CurrencyGroupSeparator == b.CurrencyGroupSeparator;
+    }
+
+    // Inputs with the typed group separator and their whole part. In currency styles, the number separators in them are only accepted without a currency
+    // symbol before the number (which BigInteger parsing of the whole part does not see, but decimal parsing then rejects).
     private static IEnumerable<(string Input, string Whole)> GetInputs(NumberFormatInfo info, string g)
     {
         string d = info.NumberDecimalSeparator;

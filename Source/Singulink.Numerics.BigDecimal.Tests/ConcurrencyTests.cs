@@ -9,8 +9,8 @@ using System.Threading.Tasks;
 namespace Singulink.Numerics.Tests;
 
 /// <summary>
-/// Hammers the static caches (the powers of ten and five used by nearly every operation, the lazily initialized generic math constants and the format info
-/// copies of currency parsing) from many threads at once and checks every result against values computed independently.
+/// Hammers the static caches (the powers of ten and five used by nearly every operation and the lazily initialized generic math constants) and shared format
+/// infos from many threads at once and checks every result against values computed independently.
 /// </summary>
 [PrefixTestClass]
 public class ConcurrencyTests
@@ -118,8 +118,8 @@ public class ConcurrencyTests
     [Timeout(HammerTimeout, CooperativeCancellation = false)]
     public void CurrencyParsingWithSharedFormatInfoUnderContention()
     {
-        // Currency input with a currency group separator that differs from the number group separator is parsed with a cached copy of the format info, which
-        // is shared by all threads parsing with the same (read-only or mutable) format info.
+        // Currency input with a currency group separator that differs from the number group separator, parsed by all threads with the same (read-only or
+        // mutable) format info.
         var infos = new[] { NumberFormatInfo.ReadOnly(ParseGroupSeparatorTests.CreateDifferingGroupSeparators()), ParseGroupSeparatorTests.CreateDifferingGroupSeparators() };
         long[] values = Enumerable.Range(0, 500).Select(i => ((long)i * 7919 * 104729) - 100000000).ToArray();
         var failures = new ConcurrentQueue<string>();
