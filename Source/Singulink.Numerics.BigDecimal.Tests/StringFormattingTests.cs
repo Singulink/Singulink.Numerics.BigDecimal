@@ -6,6 +6,9 @@ namespace Singulink.Numerics.Tests;
 [PrefixTestClass]
 public class StringFormattingTests
 {
+    // Some format infos have zero terminated group sizes, which a grouping loop that misses the terminator never finishes, so a hang fails fast.
+    private const int TestTimeout = 10000;
+
     [TestMethod]
     public void General()
     {
@@ -249,6 +252,7 @@ public class StringFormattingTests
     }
 
     [TestMethod]
+    [Timeout(TestTimeout, CooperativeCancellation = false)]
     public void CustomFormatInfo()
     {
         var value = FormattingTestData.ParseValue("-1234.5678");

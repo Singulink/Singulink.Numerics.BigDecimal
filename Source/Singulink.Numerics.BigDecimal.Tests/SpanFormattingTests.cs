@@ -7,7 +7,11 @@ namespace Singulink.Numerics.Tests;
 [PrefixTestClass]
 public class SpanFormattingTests
 {
+    // The format infos include zero terminated group sizes, which a grouping loop that misses the terminator never finishes, so a hang fails fast.
+    private const int TestTimeout = 10000;
+
     [TestMethod]
+    [Timeout(TestTimeout, CooperativeCancellation = false)]
     public void MatchesToString()
     {
         foreach (var (name, info) in FormattingTestData.FormatInfos)

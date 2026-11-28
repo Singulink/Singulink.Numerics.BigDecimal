@@ -10,7 +10,11 @@ namespace Singulink.Numerics.Tests;
 [PrefixTestClass]
 public class DecimalParityTests
 {
+    // The format infos include zero terminated group sizes, which a grouping loop that misses the terminator never finishes, so a hang fails fast.
+    private const int TestTimeout = 10000;
+
     [TestMethod]
+    [Timeout(TestTimeout, CooperativeCancellation = false)]
     public void ToStringMatchesDecimal()
     {
         foreach (var (name, info) in FormattingTestData.FormatInfos)
@@ -25,6 +29,7 @@ public class DecimalParityTests
     }
 
     [TestMethod]
+    [Timeout(TestTimeout, CooperativeCancellation = false)]
     public void TryFormatMatchesDecimal()
     {
         char[] buffer = new char[256];
