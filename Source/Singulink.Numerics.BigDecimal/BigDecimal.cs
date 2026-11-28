@@ -17,10 +17,12 @@ namespace Singulink.Numerics;
 /// and maintain optimal performance of operations on values.</para>
 /// <para>
 /// All operations on <see cref="BigDecimal"/> values are exact except division in the case of a repeating decimal result. If the result of the division cannot
-/// be exactly represented in decimal form then the largest of the dividend precision, divisor precision and the specified maximum extended precision is used to
-/// represent the result. You can specify the maximum extended precision to use for each division operation by calling the <see cref="Divide(BigDecimal,
-/// BigDecimal, int, RoundingMode)"/> method. The <see cref="DivideExact(BigDecimal, BigDecimal)"/> and <see cref="TryDivideExact(BigDecimal, BigDecimal, out
-/// BigDecimal)"/> methods can be used for division operations that are expected to return exact results.</para>
+/// be exactly represented in decimal form then the largest of the dividend precision, divisor precision and the specified maximum extended precision determines
+/// the precision of the result (which can have one more digit, see <see cref="Divide(BigDecimal, BigDecimal, int, RoundingMode)"/>). You can specify the
+/// maximum extended precision to use for each division operation by calling the <see cref="Divide(BigDecimal, BigDecimal, int, RoundingMode)"/> method. The
+/// <see cref="DivideExact(BigDecimal, BigDecimal)"/> and <see cref="TryDivideExact(BigDecimal, BigDecimal, out BigDecimal)"/> methods can be used for
+/// division operations that are expected to return exact results, and the <see cref="DivideRounded(BigDecimal, BigDecimal, int, RoundingMode)"/> and <see
+/// cref="DivideToPrecision(BigDecimal, BigDecimal, int, RoundingMode)"/> methods round the result once to a number of decimal places or significant digits.</para>
 /// <para>
 /// The standard division operator (<c>/</c>) first attempts to do an exact division and falls back to extended precision division using <see
 /// cref="MaxExtendedDivisionPrecision"/> as the maximum extended precision parameter. It is recommended that you always use the division methods and specify
@@ -62,8 +64,18 @@ public readonly partial struct BigDecimal : IComparable<BigDecimal>, IEquatable<
     // exact decision, see IsPowerTooLarge.
     private const double PowDigitEstimateMargin = 1E-4;
 
+    // How close (relative to the magnitude of the logs) the floating-point estimate of the decimal exponent of a quotient may be to an integer before it is
+    // decided exactly, see GetPrecisionDivisionShift.
+    private const double QuotientExponentEstimateMargin = 1E-10;
+
     private static readonly BigIntegerPowCache BigIntegerPow10 = BigIntegerPowCache.GetCache(10);
     private static readonly BigIntegerPowCache BigIntegerPow5 = BigIntegerPowCache.GetCache(5);
+
+    // 10^0 to 10^19, all the powers of ten that fit in a ulong.
+    private static readonly ulong[] UInt64PowersOfTen = [
+        1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000, 100000000000, 1000000000000, 10000000000000,
+        100000000000000, 1000000000000000, 10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000,
+    ];
 
     /// <summary>
     /// Gets the maximum extended precision used by the division operator if the result is not exact (i.e. has repeating decimals). If the dividend or

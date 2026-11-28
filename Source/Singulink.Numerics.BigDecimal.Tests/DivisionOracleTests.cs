@@ -246,7 +246,7 @@ public class DivisionOracleTests
     /// <summary>
     /// Rounds the exact quotient (m1 * 10^e1) / (m2 * 10^e2) to the given number of significant digits.
     /// </summary>
-    private static (BigInteger Mantissa, int Exponent) RoundQuotientToPrecision(BigInteger m1, int e1, BigInteger m2, int e2, int precision, RoundingMode mode)
+    internal static (BigInteger Mantissa, int Exponent) RoundQuotientToPrecision(BigInteger m1, int e1, BigInteger m2, int e2, int precision, RoundingMode mode)
     {
         // The quotient of the mantissas is in (10^(d1 - d2 - 1), 10^(d1 - d2 + 1)), so find its leading digit position exactly.
         int d1 = Oracle.DigitCount(m1);

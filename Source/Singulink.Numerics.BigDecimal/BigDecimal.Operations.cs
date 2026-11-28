@@ -281,6 +281,72 @@ partial struct BigDecimal
     }
 
     /// <summary>
+    /// Performs a division operation that results in an answer rounded to the specified number of significant digits.
+    /// </summary>
+    /// <param name="dividend">The dividend of the division operation.</param>
+    /// <param name="divisor">The divisor of the division operation.</param>
+    /// <param name="precision">The number of significant digits the result should be rounded to.</param>
+    /// <param name="mode">The rounding mode to use.</param>
+    /// <remarks>
+    /// <para>The exact quotient is rounded once, directly to <paramref name="precision"/> significant digits. Unlike with <see cref="Divide(BigDecimal,
+    /// BigDecimal, int, RoundingMode)"/>, the quotient is always rounded at its significant digit number <paramref name="precision"/>, which does not depend
+    /// on the precisions of the dividend and divisor (so it can be lower than theirs) or on their leading digits. Rounding the result of <see
+    /// cref="Divide(BigDecimal, BigDecimal, int, RoundingMode)"/> with <see cref="RoundToPrecision(BigDecimal, int, RoundingMode)"/> instead rounds twice,
+    /// which can make the last digit wrong (i.e. 5 / 11 to 2 digits gives 0.46 that way instead of 0.45).</para>
+    /// <para>For example, <c>DivideToPrecision(123456789, 7, 3)</c> is 17600000 and <c>DivideToPrecision(2, 3, 5)</c> is 0.66667. Trailing zeros of the
+    /// rounded result are removed, so a result that is exact or rounds to a round number can have fewer significant digits, i.e. <c>DivideToPrecision(1, 4,
+    /// 10)</c> is 0.25 and <c>DivideToPrecision(99999, 10, 4)</c> is 10000.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="precision"/> is zero or negative, or <paramref name="mode"/> is not a defined rounding
+    /// mode.</exception>
+    /// <exception cref="DivideByZeroException"><paramref name="divisor"/> is zero.</exception>
+    /// <exception cref="OverflowException">The exponent of the result is out of range, or the division would require a value with more than 646,456,974
+    /// digits.</exception>
+    public static BigDecimal DivideToPrecision(BigDecimal dividend, BigDecimal divisor, int precision, RoundingMode mode = RoundingMode.MidpointToEven)
+    {
+        if (precision <= 0)
+            Throw.ArgumentOutOfRangeEx(nameof(precision));
+
+        mode.ThrowIfNotDefined(nameof(mode));
+
+        if (divisor.IsZero)
+            Throw.DivideByZeroEx();
+
+        if (dividend.IsZero)
+            return Zero;
+
+        // Dividing by a power of ten only shifts the digits, which fit if there are fewer of them than the precision. The condition has a margin of one digit
+        // in case the stored precision is one digit off (see CompareTo).
+        if (divisor.IsPowerOfTenIgnoringSign && precision > dividend._precision)
+            return ShiftDecimal(dividend, -(long)divisor._exponent, IsNegative(divisor));
+
+        // The result is round(dividend / divisor * 10^shift) * 10^-shift, with the shift chosen so that the scaled quotient has exactly precision integer
+        // digits, which makes rounding it to an integer round it to precision significant digits. Scaling the dividend up or the divisor up (depending on the
+        // sign of the shift) keeps the division exact up to a single integer division, so the rounding is done once from the true remainder.
+
+        long shift = GetPrecisionDivisionShift(dividend, divisor, precision);
+        BigInteger scaledDividend;
+        BigInteger scaledDivisor;
+
+        if (shift >= 0)
+        {
+            scaledDividend = shift is 0 ? dividend._mantissa : dividend._mantissa * BigIntegerPow10.Get((int)shift);
+            scaledDivisor = divisor._mantissa;
+        }
+        else
+        {
+            // The scaled quotient is at least 1, so the scaled divisor is at most the dividend mantissa and the scale is bounded by the dividend precision
+            // (with a margin in case a stored precision is one digit off).
+            Debug.Assert(-shift <= dividend._precision + 1L, "the scale of the divisor should be bounded by the precision of the dividend");
+
+            scaledDividend = dividend._mantissa;
+            scaledDivisor = divisor._mantissa * BigIntegerPow10.Get((int)-shift);
+        }
+
+        return Create(scaledDividend.Divide(scaledDivisor, mode), (long)dividend._exponent - divisor._exponent - shift);
+    }
+
+    /// <summary>
     /// Determines whether a value represents an integral value.
     /// </summary>
     public static bool IsInteger(BigDecimal value) => value._exponent >= 0;
@@ -507,5 +573,172 @@ partial struct BigDecimal
 
         ThrowIfTooManyDigits(dividendPrecision + shift);
         return (int)shift;
+    }
+
+    /// <summary>
+    /// Gets the number of places the quotient of the mantissas is shifted for <see cref="DivideToPrecision(BigDecimal, BigDecimal, int, RoundingMode)"/> so
+    /// that it has exactly <paramref name="precision"/> integer digits (the dividend mantissa is scaled up for a shift that is not negative and the divisor
+    /// mantissa otherwise), or throws <see cref="OverflowException"/> if the scaled dividend mantissa would have more than <see cref="MaxIntegerDigits"/>
+    /// digits.
+    /// </summary>
+    private static long GetPrecisionDivisionShift(in BigDecimal dividend, in BigDecimal divisor, int precision)
+    {
+        // The shift computed below is precision - 1 - e with e <= p - q for the digit counts p and q of the mantissas a and b (since |a / b| < 10^(p - q + 1)),
+        // which is at least minShift if each stored count is at most one digit off (see CompareTo). If that is not negative, the exact check below sees at
+        // least the dividend precision plus minShift digits, so an operation that is certainly too large is rejected before anything is computed.
+        long minShift = (long)precision - dividend._precision + divisor._precision - 3;
+
+        if (minShift >= 0)
+            ThrowIfTooManyDigits(dividend._precision + minShift);
+
+        // Then |a / b| * 10^shift has exactly precision integer digits.
+        long shift = precision - 1 - GetMantissaQuotientExponent(dividend, divisor);
+
+        if (shift >= 0)
+            ThrowIfTooManyDigits(dividend._precision + shift);
+
+        return shift;
+    }
+
+    /// <summary>
+    /// Gets the integer e with 10^e &lt;= |a / b| &lt; 10^(e + 1) for the mantissas a and b of the dividend and the divisor. The result is exact and does
+    /// not depend on the stored precisions being exact.
+    /// </summary>
+    private static long GetMantissaQuotientExponent(in BigDecimal dividend, in BigDecimal divisor)
+    {
+        var dividendMagnitude = BigInteger.Abs(dividend._mantissa);
+        var divisorMagnitude = BigInteger.Abs(divisor._mantissa);
+
+        if (dividendMagnitude.CompareTo(ulong.MaxValue) <= 0 && divisorMagnitude.CompareTo(ulong.MaxValue) <= 0)
+            return GetQuotientExponent((ulong)dividendMagnitude, (ulong)divisorMagnitude);
+
+        // e is the floor of log10(|a / b|), which is decided from a floating-point estimate unless the estimate is within a margin of an integer. The error of
+        // the estimate is below 2.1E-14 * (1 + m) with m as computed below in both cases, and the margin of 1E-10 * (1 + m) exceeds that by a factor of more
+        // than 4000, so the floor of an estimate farther than the margin from an integer is the floor of the exact log. NaN or infinity (not possible for these
+        // values) would fall through to the exact search.
+
+        double estimate;
+        double m;
+
+        if (dividend._precision <= 300 && divisor._precision <= 300)
+        {
+            // Both values are below 10^301 < 2^1000 even if a stored precision is one digit too low, so they convert to finite doubles within a relative error
+            // of 2^-52 and their quotient is within 2.5 * 2^-52 (below 6E-16) of the exact quotient, which changes its log by less than 3E-16. The log of that
+            // (at most 301 in magnitude) is within a few units in the last place of the result, below 1E-15 * m with m = |estimate|, so the error is below
+            // 3E-16 + 1E-15 * m.
+            estimate = Math.Log10((double)dividendMagnitude / (double)divisorMagnitude);
+            m = Math.Abs(estimate);
+        }
+        else
+        {
+            // Each estimate of a log is within 1E-14 * (1 + log10(x)) of the exact log (see Log10Estimate), so the two together are within 1E-14 * (2 + m) with
+            // m = log10(|a|) + log10(|b|), and the subtraction adds half a unit in the last place of the difference (below 1.2E-16 * m), so the error is below
+            // 2.1E-14 * (1 + m).
+            double dividendLog = Log10Estimate(dividendMagnitude);
+            double divisorLog = Log10Estimate(divisorMagnitude);
+            estimate = dividendLog - divisorLog;
+            m = dividendLog + divisorLog;
+        }
+
+        double floor = Math.Floor(estimate);
+        double margin = QuotientExponentEstimateMargin * (1 + m);
+
+        if (estimate - floor > margin && floor + 1 - estimate > margin)
+            return (long)floor;
+
+        // Otherwise e is found by exact comparisons. With exact digit counts p and q it is p - q or p - q - 1, so this takes two comparisons of values with at
+        // most max(p, q) + 1 digits. The stored counts only choose where the search starts, so e is exact even if a stored precision is one digit off.
+
+        long e = (long)dividend._precision - divisor._precision;
+
+        if (CompareMantissaQuotient(dividendMagnitude, divisorMagnitude, e) < 0)
+        {
+            do e--;
+            while (CompareMantissaQuotient(dividendMagnitude, divisorMagnitude, e) < 0);
+        }
+        else
+        {
+            while (CompareMantissaQuotient(dividendMagnitude, divisorMagnitude, e + 1) >= 0)
+                e++;
+        }
+
+        return e;
+
+        // Compares |a / b| with 10^exponent exactly.
+        static int CompareMantissaQuotient(BigInteger dividendMagnitude, BigInteger divisorMagnitude, long exponent) => exponent >= 0
+            ? dividendMagnitude.CompareTo(divisorMagnitude * BigIntegerPow10.Get((int)exponent))
+            : (dividendMagnitude * BigIntegerPow10.Get((int)-exponent)).CompareTo(divisorMagnitude);
+    }
+
+    /// <summary>
+    /// Gets the integer e with 10^e &lt;= a / b &lt; 10^(e + 1) for positive values exactly.
+    /// </summary>
+    private static long GetQuotientExponent(ulong dividend, ulong divisor)
+    {
+        Debug.Assert(dividend is not 0 && divisor is not 0, "values must be positive");
+
+        // With the digit counts p and q, a / b is in (10^(p - q - 1), 10^(p - q + 1)), so e is d = p - q if a / b >= 10^d and d - 1 otherwise. For d >= 0
+        // that is a >= b * 10^d, i.e. floor(a / 10^d) >= b, and otherwise a * 10^-d >= b, i.e. a >= ceiling(b / 10^-d), without overflow either way.
+
+        int d = CountDigits(dividend) - CountDigits(divisor);
+        bool atLeastPowerOfTen;
+
+        if (d >= 0)
+        {
+            atLeastPowerOfTen = dividend / UInt64PowersOfTen[d] >= divisor;
+        }
+        else
+        {
+            ulong power = UInt64PowersOfTen[-d];
+            atLeastPowerOfTen = dividend >= (divisor / power) + (divisor % power is 0 ? 0UL : 1UL);
+        }
+
+        return atLeastPowerOfTen ? d : d - 1;
+
+        static int CountDigits(ulong value)
+        {
+            int digits = 1;
+
+            while (digits < UInt64PowersOfTen.Length && value >= UInt64PowersOfTen[digits])
+                digits++;
+
+            return digits;
+        }
+    }
+
+    /// <summary>
+    /// Gets an estimate of log10(<paramref name="value"/>) for a positive value that is within 1E-14 * (1 + log10(value)) of the exact log.
+    /// </summary>
+    private static double Log10Estimate(BigInteger value)
+    {
+        Debug.Assert(value.Sign > 0, "value must be positive");
+
+#if NET
+        // Computed from the top 64 bits and the bit length: the bits below them change the log by less than 1E-19, the conversion of the top bits to double
+        // by less than 5E-17, the log of the top bits (at most 19.3) is within a few units in the last place (below 1E-14) and the bit length term has a
+        // relative error of a few units in the last place.
+        return BigInteger.Log10(value);
+#else
+        // BigInteger.Log10 looks at every bit on .NET Framework, so the estimate is computed from the leading 64 bits and the bit length here, with the same
+        // error terms as on .NET. Copying the bytes is linear but much faster than that.
+        if (value <= ulong.MaxValue)
+            return Math.Log10((ulong)value);
+
+        byte[] bytes = value.ToByteArray();
+        int top = bytes.Length - 1;
+
+        // The little-endian two's complement bytes of a positive value can end with a zero sign byte. The value has at least 9 significant bytes here.
+        if (bytes[top] is 0)
+            top--;
+
+        ulong leading = 0;
+
+        for (int i = top; i > top - 8; i--)
+            leading = (leading << 8) | bytes[i];
+
+        // value = (leading + fraction) * 2^(8 * (top - 7)) with leading >= 2^56, so dropping the fraction changes the log by less than 7E-18.
+        const double Log10Of2 = 0.301029995663981195;
+        return Math.Log10(leading) + (8.0 * (top - 7) * Log10Of2);
+#endif
     }
 }
