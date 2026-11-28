@@ -11,9 +11,8 @@ namespace Singulink.Numerics.Tests;
 /// output.
 /// </summary>
 /// <remarks>
-/// The tests are inconclusive until the referenced package has the fix (see <see cref="FormattingDependencyGuard"/>). The expected digits are known by
-/// construction (n nines, or n - 3 nines followed by 899) and the expected strings come from the digit string oracle, which gets the digits from the
-/// runtime's <see cref="BigInteger"/> formatting.
+/// BigIntegerExtensions 2.4.2 fixes the digit count. The expected digits are known by construction (n nines, or n - 3 nines followed by 899) and the
+/// expected strings come from the digit string oracle, which gets the digits from the runtime's <see cref="BigInteger"/> formatting.
 /// </remarks>
 [PrefixTestClass]
 public class FormattingDigitCountRegressionTests
@@ -31,8 +30,6 @@ public class FormattingDigitCountRegressionTests
     [Timeout(TestTimeout, CooperativeCancellation = false)]
     public void LongRunsOfNinesFormatCorrectly()
     {
-        FormattingDependencyGuard.RequireDigitCountFix();
-
         var failures = new Oracle.Failures();
         var info = NumberFormatInfo.InvariantInfo;
 
@@ -116,7 +113,7 @@ public class FormattingDigitCountRegressionTests
     public void ExpectedStringsAreBuiltFromTheDigits()
     {
         // The oracle output for the shortest case, stated from the construction of the value: 964 nines with two of them after the decimal point. This does
-        // not depend on the digit count of the library, so it is not guarded.
+        // not depend on the digit count of the library.
         string nines = new('9', 964);
         var mantissa = -BigInteger.Parse(nines, Invariant);
         var info = NumberFormatInfo.InvariantInfo;

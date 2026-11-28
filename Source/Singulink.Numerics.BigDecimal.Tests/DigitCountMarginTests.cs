@@ -10,9 +10,9 @@ namespace Singulink.Numerics.Tests;
 /// whose leading digits are all nines (i.e. 10^964 - 101, which it counts as 965 digits), which made 10^964 - 101 compare greater than 10^964 - 10.
 /// </summary>
 /// <remarks>
-/// The near power of ten tests use values the dependency actually miscounts on .NET Framework, and the forced count tests store a count one off in either
-/// direction by reflection on every framework. A single count may be off in either direction and both counts of a pair may be too high (the failure mode of
-/// the dependency, whose estimate is only ever too high), but the counts of a pair are not off in opposite directions at once.
+/// The near power of ten tests use values that 2.4.1 miscounts on .NET Framework (2.4.2 fixes that), and the forced count tests store a count one off in
+/// either direction by reflection on every framework. A single count may be off in either direction and both counts of a pair may be too high (the failure
+/// mode of 2.4.1, whose estimate is only ever too high), but the counts of a pair are not off in opposite directions at once.
 /// </remarks>
 [PrefixTestClass]
 public class DigitCountMarginTests
@@ -36,7 +36,7 @@ public class DigitCountMarginTests
     [TestMethod]
     public void ReviewerCase()
     {
-        // 10^964 - 101 < 10^964 - 10, with integer digit counts 965 (miscounted) and 964 on .NET Framework.
+        // 10^964 - 101 < 10^964 - 10, with integer digit counts 965 (miscounted by 2.4.1) and 964 on .NET Framework.
         var xMantissa = BigInteger.Pow(10, 964) - 101;
         var zMantissa = BigInteger.Pow(10, 963) - 1;
         var x = new BigDecimal(xMantissa, 0);
@@ -321,8 +321,6 @@ public class DigitCountMarginTests
     [TestMethod]
     public void NearPowersOfTenHaveExactPrecision()
     {
-        RequireExactDependencyDigitCounts();
-
         var failures = new Oracle.Failures();
 
         foreach (int n in MiscountedDigitCounts)
@@ -353,21 +351,6 @@ public class DigitCountMarginTests
         }
 
         failures.AssertNone(MiscountedDigitCounts.Length * 7 * (6 + Oracle.AllModes.Length));
-    }
-
-    /// <summary>
-    /// Marks the test inconclusive if the referenced BigIntegerExtensions is older than 2.4.2, whose digit counts are one too high on .NET Framework for some
-    /// values (2.4.2 fixes that). Setting the environment variable BIGDECIMAL_TESTS_FORCE_DIGIT_COUNT_TESTS to 1 runs the test anyway.
-    /// </summary>
-    /// <remarks>
-    /// This guard can be deleted once the package reference is 2.4.2 or later.
-    /// </remarks>
-    private static void RequireExactDependencyDigitCounts()
-    {
-        var version = typeof(BigIntegerExtensions).Assembly.GetName().Version!;
-
-        if (version < new Version(2, 4, 2) && Environment.GetEnvironmentVariable("BIGDECIMAL_TESTS_FORCE_DIGIT_COUNT_TESTS") is not "1")
-            Assert.Inconclusive($"BigIntegerExtensions {version} miscounts the digits of some values on .NET Framework; 2.4.2 or later is required.");
     }
 
     private static void CheckNearPowerOfTen(int n, int k, int exponent, int sign, bool full, Oracle.Failures failures)
