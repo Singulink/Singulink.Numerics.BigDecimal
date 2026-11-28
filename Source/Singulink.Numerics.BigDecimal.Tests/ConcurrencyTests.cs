@@ -9,8 +9,8 @@ using System.Threading.Tasks;
 namespace Singulink.Numerics.Tests;
 
 /// <summary>
-/// Hammers the static caches (the powers of ten and five used by nearly every operation, and the lazily initialized generic math constants) from many
-/// threads at once and checks every result against values computed independently.
+/// Hammers the static caches (the powers of ten and five used by nearly every operation, the lazily initialized generic math constants and the format info
+/// copies of currency parsing) from many threads at once and checks every result against values computed independently.
 /// </summary>
 [PrefixTestClass]
 public class ConcurrencyTests
@@ -103,6 +103,48 @@ public class ConcurrencyTests
                     catch (Exception ex)
                     {
                         failures.Enqueue($"thread {t}: {ex.GetType().Name} for {values[i]:R}: {ex.Message}");
+                    }
+                }
+            },
+            TaskCreationOptions.LongRunning)).ToArray();
+
+        start.Set();
+        Task.WaitAll(tasks);
+
+        Assert.IsTrue(failures.IsEmpty, string.Join(Environment.NewLine, failures.Take(10)));
+    }
+
+    [TestMethod]
+    [Timeout(HammerTimeout, CooperativeCancellation = false)]
+    public void CurrencyParsingWithSharedFormatInfoUnderContention()
+    {
+        // Currency input with a currency group separator that differs from the number group separator is parsed with a cached copy of the format info, which
+        // is shared by all threads parsing with the same (read-only or mutable) format info.
+        var infos = new[] { NumberFormatInfo.ReadOnly(ParseGroupSeparatorTests.CreateDifferingGroupSeparators()), ParseGroupSeparatorTests.CreateDifferingGroupSeparators() };
+        long[] values = Enumerable.Range(0, 500).Select(i => ((long)i * 7919 * 104729) - 100000000).ToArray();
+        var failures = new ConcurrentQueue<string>();
+        using var start = new ManualResetEventSlim();
+
+        var tasks = Enumerable.Range(0, Math.Max(4, Environment.ProcessorCount)).Select(t => Task.Factory.StartNew(
+            () => {
+                start.Wait();
+
+                for (int n = 0; n < values.Length * 2; n++)
+                {
+                    int i = (n + (t * 59)) % values.Length;
+                    var info = infos[(n + t) % infos.Length];
+                    var expected = new BigDecimal(values[i], -2);
+
+                    try
+                    {
+                        string s = expected.ToString("C2", info);
+
+                        if (BigDecimal.Parse(s, NumberStyles.Currency, info) != expected)
+                            failures.Enqueue($"thread {t}: '{s}', read-only: {info.IsReadOnly}");
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Enqueue($"thread {t}: {ex.GetType().Name} for {values[i]}, read-only: {info.IsReadOnly}: {ex.Message}");
                     }
                 }
             },

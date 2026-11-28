@@ -2,6 +2,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Singulink.Enums;
 using Singulink.Numerics.Utilities;
 
@@ -524,10 +525,7 @@ partial struct BigDecimal
                 {
                     if (allowCurrencySymbol && formatInfo.CurrencyGroupSeparator != formatInfo.NumberGroupSeparator)
                     {
-                        var copy = (NumberFormatInfo)formatInfo.Clone();
-                        copy.NumberGroupSeparator = formatInfo.CurrencyGroupSeparator;
-
-                        return (NumberStyles.AllowThousands, copy);
+                        return (NumberStyles.AllowThousands, CurrencyGroupFormatInfos.Get(formatInfo));
                     }
                     else
                     {
@@ -594,6 +592,41 @@ partial struct BigDecimal
 #else
         return BigInteger.TryParse(s, style, provider, out result);
 #endif
+    }
+
+    /// <summary>
+    /// Provides copies of format infos with the currency group separator as the number group separator, which the whole part of currency input is parsed
+    /// with. The copies are cached per format info so that parsing does not clone it every time.
+    /// </summary>
+    private static class CurrencyGroupFormatInfos
+    {
+#pragma warning disable IDE0028 // Simplify collection initialization (not supported on netstandard2.0)
+        private static readonly ConditionalWeakTable<NumberFormatInfo, NumberFormatInfo> Copies = new();
+#pragma warning restore IDE0028
+
+        public static NumberFormatInfo Get(NumberFormatInfo info)
+        {
+            if (Copies.TryGetValue(info, out var copy))
+            {
+                // A format info that is not read-only may have changed since it was copied. The copy is only used to parse with NumberStyles.AllowThousands
+                // (and to count digits with its group separator), which reads no field but the number group separator on .NET Framework and .NET (the signs,
+                // decimal separators and currency symbol are only read with the styles that allow them, which a test checks), so refreshing that field is
+                // enough. It is only written if it changed, since other threads may be parsing with the copy.
+                string groupSeparator = info.CurrencyGroupSeparator;
+
+                if (!info.IsReadOnly && copy.NumberGroupSeparator != groupSeparator)
+                    copy.NumberGroupSeparator = groupSeparator;
+
+                return copy;
+            }
+
+            return Copies.GetValue(info, static original => {
+                var copy = (NumberFormatInfo)original.Clone();
+                copy.NumberGroupSeparator = original.CurrencyGroupSeparator;
+
+                return copy;
+            });
+        }
     }
 
     /// <summary>
