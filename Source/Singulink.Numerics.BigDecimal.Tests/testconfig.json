@@ -1,0 +1,8 @@
+{
+  "mstest": {
+    "timeout": {
+      "test": 60000,
+      "useCooperativeCancellation": false
+    }
+  }
+}
