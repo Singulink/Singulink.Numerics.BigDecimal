@@ -47,7 +47,7 @@ public class FormattingOracleTests
             {
                 foreach (string format in FormattingTestData.DecimalParityFormats)
                 {
-                    string expected = d.ToString(format, info);
+                    string expected = FormattingParity.FormatLikeBigDecimal(d, format, info);
                     failures.Check(value.ToString(format, info) == expected, () => $"{d} '{format}' {name}: expected '{expected}', actual '{value.ToString(format, info)}'");
                     failures.Check(value.TryFormat(buffer, out int written, format.AsSpan(), info) && new string(buffer, 0, written) == expected, () => $"TryFormat {d} '{format}' {name}");
                 }
@@ -107,14 +107,14 @@ public class FormattingOracleTests
                 foreach (char specifier in new[] { 'E', 'e' })
                 {
                     string format = specifier + (decimals is 6 && specifier is 'E' ? string.Empty : decimals.ToString(Invariant));
-                    string expected = ExponentialOracle(m, e, decimals, specifier, 3);
+                    string expected = ExponentialOracle(m, e, decimals, specifier);
                     string actual = value.ToString(format, Invariant);
                     failures.Check(actual == expected, () => $"{format} of {value.ToString("R", Invariant)}: expected '{expected}', actual '{actual}'");
                 }
             }
 
-            // "G" with a precision rounds away from zero to that many significant digits and uses scientific notation with at least two exponent digits
-            // when an integer would need 6 or more trailing zeros or a value below one 5 or more zeros before its first significant digit, otherwise the
+            // "G" with a precision rounds away from zero to that many significant digits and uses scientific notation (with an exponent without leading
+            // zeros) when an integer would need 6 or more trailing zeros or a value below one 5 or more zeros before its first significant digit, otherwise the
             // decimal form.
             foreach (int precision in new[] { 1, 2, 3, 4, 5, 6, 7, 15, 29, 100 })
             {
@@ -184,29 +184,29 @@ public class FormattingOracleTests
         // Examples of the rule at both thresholds.
         (string Value, string Format, string Expected)[] cases = [
             ("100000", "G5", "100000"),
-            ("1000000", "G5", "1E+06"),
+            ("1000000", "G5", "1E+6"),
             ("1230000", "G5", "1230000"),
-            ("123000000", "G5", "1.23E+08"),
+            ("123000000", "G5", "1.23E+8"),
             ("1234500000", "G5", "1234500000"),
             ("12345000000", "G5", "1.2345E+10"),
             ("-1234500000", "g5", "-1234500000"),
             ("-12345000000", "g5", "-1.2345e+10"),
             ("99999.5", "G5", "100000"),
-            ("999999.5", "G5", "1E+06"),
+            ("999999.5", "G5", "1E+6"),
             ("1.000001", "G7", "1.000001"),
-            ("999999", "G3", "1E+06"),
+            ("999999", "G3", "1E+6"),
             ("15", "G1", "20"),
             ("0.00001", "G5", "0.00001"),
-            ("0.000001", "G5", "1E-06"),
+            ("0.000001", "G5", "1E-6"),
             ("0.0000123", "G5", "0.0000123"),
-            ("0.00000123", "G5", "1.23E-06"),
+            ("0.00000123", "G5", "1.23E-6"),
             ("0.00001234", "G5", "0.00001234"),
-            ("0.000001234", "G5", "1.234E-06"),
+            ("0.000001234", "G5", "1.234E-6"),
             ("-0.00001234", "g5", "-0.00001234"),
-            ("-0.000001234", "g5", "-1.234e-06"),
+            ("-0.000001234", "g5", "-1.234e-6"),
             ("0.0000099999", "G4", "0.00001"),
-            ("0.00000099999", "G4", "1E-06"),
-            ("-0.00000123", "g2", "-1.2e-06"),
+            ("0.00000099999", "G4", "1E-6"),
+            ("-0.00000123", "g2", "-1.2e-6"),
             ("0", "G3", "0"),
         ];
 
@@ -395,7 +395,7 @@ public class FormattingOracleTests
 
         // The precision specifier can have leading zeros.
         Assert.AreEqual("1.50", value.ToString("F002", Invariant));
-        Assert.AreEqual("1.5E+000", value.ToString("E01", Invariant));
+        Assert.AreEqual("1.5E+0", value.ToString("E01", Invariant));
     }
 
     [TestMethod]
@@ -408,7 +408,7 @@ public class FormattingOracleTests
         Assert.AreEqual("1234567890123456789012345678901234567891", huge.ToString("F0", Invariant));
         Assert.AreEqual("\u00A41,234,567,890,123,456,789,012,345,678,901,234,567,890.500", huge.ToString("C3", Invariant));
         Assert.AreEqual("123,456,789,012,345,678,901,234,567,890,123,456,789,050.0 %", huge.ToString("P1", Invariant));
-        Assert.AreEqual("1.23457E+039", huge.ToString("E5", Invariant));
+        Assert.AreEqual("1.23457E+39", huge.ToString("E5", Invariant));
         Assert.AreEqual("1.2345678901E+39", huge.ToString("G11", Invariant));
         Assert.AreEqual("12345678901234567890123456789012345678905E-1", huge.ToString("R", Invariant));
 
@@ -416,7 +416,7 @@ public class FormattingOracleTests
         var tiny = new BigDecimal(-1234, -42);
         Assert.AreEqual("-0." + new string('0', 38) + "1234", tiny.ToString(null, Invariant));
         Assert.AreEqual(tiny, BigDecimal.Parse("-0." + new string('0', 38) + "1234", Invariant));
-        Assert.AreEqual("-1.23E-039", tiny.ToString("E2", Invariant));
+        Assert.AreEqual("-1.23E-39", tiny.ToString("E2", Invariant));
         Assert.AreEqual("-1.234E-39", tiny.ToString("G10", Invariant));
         Assert.AreEqual("-0." + new string('0', 38) + "123", tiny.ToString("F41", Invariant));
         Assert.AreEqual("-0." + new string('0', 38) + "12", tiny.ToString("F40", Invariant));
@@ -426,7 +426,7 @@ public class FormattingOracleTests
 
         // Precision specifiers far beyond the digits of the value.
         Assert.AreEqual("1." + new string('0', 5000), BigDecimal.One.ToString("F5000", Invariant));
-        Assert.AreEqual("1." + new string('0', 5000) + "E+000", BigDecimal.One.ToString("E5000", Invariant));
+        Assert.AreEqual("1." + new string('0', 5000) + "E+0", BigDecimal.One.ToString("E5000", Invariant));
         Assert.AreEqual("1", BigDecimal.One.ToString("G5000", Invariant));
 
         var builder = new StringBuilder("0.");
@@ -544,11 +544,11 @@ public class FormattingOracleTests
 
     /// <summary>
     /// Builds the invariant "G" format output for a precision specifier: the value rounded away from zero to that many significant digits, in scientific
-    /// notation (with at least two exponent digits) if the formatter's length estimate below favors it, otherwise in decimal form.
+    /// notation (with an exponent without leading zeros) if the formatter's length estimate below favors it, otherwise in decimal form.
     /// </summary>
     /// <remarks>
     /// The formatter measures compactness by comparing the digits of the decimal form plus the zeros needed to place them and the decimal separator (but not
-    /// the leading zero of values below one) with the significant digits plus five characters (".E+dd"). That comes down to using scientific notation if
+    /// the leading zero of values below one) with the significant digits plus five characters (".E+dd", whatever the number of exponent digits written). That comes down to using scientific notation if
     /// the rounded value has more than five trailing zeros before the decimal point, or if its magnitude is below 1E-5 (its scientific exponent is below
     /// -5). This oracle implements that statement of the rule.
     /// </remarks>
@@ -563,14 +563,14 @@ public class FormattingOracleTests
         long scientificExponent = (long)digits - 1 + e;
         bool scientific = e > 5 || scientificExponent < -5;
 
-        return scientific ? ExponentialOracle(m, e, digits - 1, exponentChar, 2) : FixedOracle(m, e, Math.Max(0, -e), groups: false);
+        return scientific ? ExponentialOracle(m, e, digits - 1, exponentChar) : FixedOracle(m, e, Math.Max(0, -e), groups: false);
     }
 
     /// <summary>
-    /// Builds the invariant "E" format output: the value rounded away from zero to decimals + 1 significant digits, zero padded, with a signed exponent of at
-    /// least the given number of digits.
+    /// Builds the invariant "E" format output: the value rounded away from zero to decimals + 1 significant digits, zero padded, with a signed exponent
+    /// without leading zeros.
     /// </summary>
-    private static string ExponentialOracle(BigInteger mantissa, int exponent, int decimals, char exponentChar, int minExponentDigits)
+    private static string ExponentialOracle(BigInteger mantissa, int exponent, int decimals, char exponentChar)
     {
         string digits;
         long scientificExponent;
@@ -589,7 +589,7 @@ public class FormattingOracleTests
 
         digits = digits.PadRight(decimals + 1, '0');
         string result = decimals > 0 ? digits.Substring(0, 1) + "." + digits.Substring(1) : digits;
-        string exponentDigits = Math.Abs(scientificExponent).ToString(Invariant).PadLeft(minExponentDigits, '0');
+        string exponentDigits = Math.Abs(scientificExponent).ToString(Invariant);
         result += exponentChar + (scientificExponent < 0 ? "-" : "+") + exponentDigits;
 
         return mantissa.Sign < 0 ? "-" + result : result;

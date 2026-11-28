@@ -456,7 +456,7 @@ public class FormattingCultureDataTests
                 foreach (string format in Formats)
                 {
                     var (value, d) = FormattingParity.Create(mantissa, exponent);
-                    string expected = d.ToString(format, info);
+                    string expected = FormattingParity.FormatLikeBigDecimal(d, format, info);
                     FormattingParity.Check(failures, value, format, info, expected, name);
 
                     if (Encoding.UTF8.GetByteCount(expected) > expected.Length)

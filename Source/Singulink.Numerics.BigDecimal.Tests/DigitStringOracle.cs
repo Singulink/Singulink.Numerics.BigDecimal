@@ -58,10 +58,10 @@ internal static class DigitStringOracle
     }
 
     /// <summary>
-    /// Builds "E" output (<paramref name="minExponentDigits"/> = 3) or the scientific notation of "G" with a precision (2): the value rounded half away from
-    /// zero to <paramref name="decimals"/> + 1 significant digits, zero padded.
+    /// Builds "E" output or the scientific notation of "G" with a precision: the value rounded half away from zero to <paramref name="decimals"/> + 1
+    /// significant digits, zero padded, followed by the exponent with a sign and no leading zeros.
     /// </summary>
-    public static string Exponential(BigInteger mantissa, long exponent, int decimals, char exponentChar, int minExponentDigits, NumberFormatInfo info)
+    public static string Exponential(BigInteger mantissa, long exponent, int decimals, char exponentChar, NumberFormatInfo info)
     {
         string digits;
         long scientificExponent;
@@ -89,8 +89,7 @@ internal static class DigitStringOracle
             builder.Append(info.NumberDecimalSeparator).Append(digits, 1, digits.Length - 1).Append('0', decimals + 1 - digits.Length);
 
         builder.Append(exponentChar).Append(scientificExponent < 0 ? info.NegativeSign : info.PositiveSign);
-        string exponentDigits = Math.Abs(scientificExponent).ToString(Invariant);
-        builder.Append('0', Math.Max(0, minExponentDigits - exponentDigits.Length)).Append(exponentDigits);
+        builder.Append(Math.Abs(scientificExponent).ToString(Invariant));
 
         return builder.ToString();
     }
@@ -114,7 +113,7 @@ internal static class DigitStringOracle
         var rounded = BigInteger.Parse(digits, Invariant) * mantissa.Sign;
 
         if (normalizedExponent > 5 || scientificExponent < -5)
-            return Exponential(rounded, normalizedExponent, digits.Length - 1, exponentChar, 2, info);
+            return Exponential(rounded, normalizedExponent, digits.Length - 1, exponentChar, info);
 
         return Decimal(rounded, normalizedExponent, 'G', -1, info);
     }

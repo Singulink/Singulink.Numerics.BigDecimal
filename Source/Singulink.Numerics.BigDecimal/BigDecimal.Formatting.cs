@@ -31,7 +31,7 @@ partial struct BigDecimal : IFormattable
         Decimal,
 
         /// <summary>
-        /// Scientific notation output (i.e. "1.23E+005").
+        /// Scientific notation output (i.e. "1.23E+5").
         /// </summary>
         Exponential,
 
@@ -97,9 +97,9 @@ partial struct BigDecimal : IFormattable
     ///     <term>General</term>
     ///     <description>Default format specifier if none is provided. Precision specifier determines the number of significant digits. If the precision
     ///     specifier is omitted then the value is written out in full precision decimal form. If a precision specifier is provided then the value is rounded
-    ///     to that many significant digits, and scientific notation is used if decimal form would need 6 or more trailing zeros (i.e. 1E+06 instead of
-    ///     1000000) or 5 or more zeros between the decimal separator and the first significant digit (i.e. 1E-06 instead of 0.000001). Scientific notation
-    ///     exponents contain a sign and at least two digits.</description>
+    ///     to that many significant digits, and scientific notation is used if decimal form would need 6 or more trailing zeros (i.e. 1E+6 instead of
+    ///     1000000) or 5 or more zeros between the decimal separator and the first significant digit (i.e. 1E-6 instead of 0.000001). Scientific notation
+    ///     exponents contain a sign and no leading zeros.</description>
     ///   </item>
     ///   <item>
     ///     <term>"F"</term>
@@ -115,7 +115,7 @@ partial struct BigDecimal : IFormattable
     ///     <term>"E"</term>
     ///     <term>Exponential</term>
     ///     <description>Exponential (scientific) notation. Precision specifier determines the number of decimal digits. Default value is 6. The exponent
-    ///     always contains a sign and at least three digits.</description>
+    ///     always contains a sign and no leading zeros (i.e. 1.234560E+3).</description>
     ///   </item>
     ///   <item>
     ///     <term>"C"</term>
@@ -137,6 +137,8 @@ partial struct BigDecimal : IFormattable
     /// </list>
     /// <para>Format specifiers are case-insensitive, but lowercase "g" and "e" specifiers produce a lowercase exponent character ("e") when scientific
     /// notation is used, matching the behavior of the standard .NET numeric types.</para>
+    /// <para>Unlike the standard .NET numeric types, which pad scientific notation exponents with leading zeros (i.e. 1E+006), the exponent is written with
+    /// only the digits it needs.</para>
     /// <para>Values are rounded using <see cref="RoundingMode.MidpointAwayFromZero"/> when the format does not have enough precision to represent the value
     /// exactly.</para>
     /// </remarks>
@@ -319,8 +321,6 @@ partial struct BigDecimal : IFormattable
     private readonly struct FormatPlan
     {
         private const int DefaultExponentialDecimals = 6;
-        private const int ExponentialMinExponentDigits = 3;
-        private const int GeneralMinExponentDigits = 2;
 
         // Mantissas with at most this many digits fit in a long and their digits are written without BigInteger formatting.
         private const int MaxSmallMantissaDigits = 18;
@@ -359,7 +359,6 @@ partial struct BigDecimal : IFormattable
         private readonly FormatKind _kind;
         private readonly DecimalStyle _style;
         private readonly int _decimals;
-        private readonly int _minExponentDigits;
         private readonly char _exponentChar;
         private readonly int[]? _groupSizes;
 
@@ -374,7 +373,6 @@ partial struct BigDecimal : IFormattable
         /// <param name="style">The style of <see cref="FormatKind.Decimal"/> output.</param>
         /// <param name="decimals">For <see cref="FormatKind.Decimal"/>: the fixed number of decimal places, or -1 to output only as many as needed. For <see
         /// cref="FormatKind.Exponential"/>: the number of digits after the decimal separator.</param>
-        /// <param name="minExponentDigits">Minimum number of exponent digits for <see cref="FormatKind.Exponential"/>.</param>
         /// <param name="exponentChar">The exponent character for <see cref="FormatKind.Exponential"/>.</param>
         private FormatPlan(
             FormatKind kind,
@@ -384,7 +382,6 @@ partial struct BigDecimal : IFormattable
             NumberFormatInfo info,
             DecimalStyle style,
             int decimals,
-            int minExponentDigits = 0,
             char exponentChar = 'E')
         {
             _kind = kind;
@@ -394,7 +391,6 @@ partial struct BigDecimal : IFormattable
             _info = info;
             _style = style;
             _decimals = decimals;
-            _minExponentDigits = minExponentDigits;
             _exponentChar = exponentChar;
 
             // The group sizes getters return a copy, so they are only read when there can be a group separator.
@@ -463,7 +459,7 @@ partial struct BigDecimal : IFormattable
                 case 'N':
                     return CreateFixed(value, info, DecimalStyle.Number, precision < 0 ? info.NumberDecimalDigits : precision);
                 case 'E':
-                    return CreateExponential(value, info, precision < 0 ? DefaultExponentialDecimals : precision, ExponentialMinExponentDigits, specifier is 'e' ? 'e' : 'E');
+                    return CreateExponential(value, info, precision < 0 ? DefaultExponentialDecimals : precision, specifier is 'e' ? 'e' : 'E');
                 case 'C':
                     return CreateFixed(value, info, DecimalStyle.Currency, precision < 0 ? info.CurrencyDecimalDigits : precision);
                 case 'P':
@@ -569,7 +565,7 @@ partial struct BigDecimal : IFormattable
                 var (mantissa, exponent, digits) = RoundToSignificantDigits(value, precision);
 
                 if (GetEstimatedFullDecimalLength(exponent, digits) > GetEstimatedExponentialLength(digits))
-                    return new FormatPlan(FormatKind.Exponential, mantissa, exponent, digits, info, DecimalStyle.General, digits - 1, GeneralMinExponentDigits, exponentChar);
+                    return new FormatPlan(FormatKind.Exponential, mantissa, exponent, digits, info, DecimalStyle.General, digits - 1, exponentChar);
 
                 return new FormatPlan(FormatKind.Decimal, mantissa, exponent, digits, info, DecimalStyle.General, -1);
             }
@@ -584,7 +580,8 @@ partial struct BigDecimal : IFormattable
                 return precision + Math.Max(0, -exponent - precision) + 1; // digits + additional leading zeros + decimal separator
             }
 
-            static long GetEstimatedExponentialLength(int precision) => precision + 5L; // .E+99
+            // The estimate always assumes a two digit exponent (.E+99) so that the choice of notation does not depend on the number of exponent digits.
+            static long GetEstimatedExponentialLength(int precision) => precision + 5L;
         }
 
         private static FormatPlan CreateFixed(BigDecimal value, NumberFormatInfo info, DecimalStyle style, int decimals)
@@ -602,14 +599,14 @@ partial struct BigDecimal : IFormattable
             return CreateFixed(ShiftDecimal(value, 2), info, DecimalStyle.Percent, decimals);
         }
 
-        private static FormatPlan CreateExponential(BigDecimal value, NumberFormatInfo info, int decimals, int minExponentDigits, char exponentChar)
+        private static FormatPlan CreateExponential(BigDecimal value, NumberFormatInfo info, int decimals, char exponentChar)
         {
             // A precision specifier of int.MaxValue has more digits than any value, so there is nothing to round.
             var (mantissa, exponent, digits) = decimals < value.Precision - 1
                 ? RoundToSignificantDigits(value, decimals + 1)
                 : (value._mantissa, value._exponent, value.Precision);
 
-            return new FormatPlan(FormatKind.Exponential, mantissa, exponent, digits, info, DecimalStyle.General, decimals, minExponentDigits, exponentChar);
+            return new FormatPlan(FormatKind.Exponential, mantissa, exponent, digits, info, DecimalStyle.General, decimals, exponentChar);
         }
 
         /// <summary>
@@ -677,10 +674,10 @@ partial struct BigDecimal : IFormattable
             _ => Throw.NotSupportedEx<int>("Unsupported negative percentage pattern."),
         };
 
-        private int GetExponentDigitCount(long exponent) => Math.Max(_minExponentDigits, CountDigits((ulong)Math.Abs(exponent)));
+        private static int GetExponentDigitCount(long exponent) => CountDigits((ulong)Math.Abs(exponent));
 
         /// <summary>
-        /// Gets the exponent of the value in scientific notation, i.e. 2 for 1.23E+002.
+        /// Gets the exponent of the value in scientific notation, i.e. 2 for 1.23E+2.
         /// </summary>
         private long GetScientificExponent() => _mantissa.IsZero ? 0 : _precision - 1 + _exponent;
 

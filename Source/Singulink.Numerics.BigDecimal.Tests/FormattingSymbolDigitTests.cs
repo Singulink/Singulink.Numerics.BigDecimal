@@ -125,23 +125,25 @@ public class FormattingSymbolDigitTests
         info.CurrencyNegativePattern = 1;
         info.PercentNegativePattern = 0;
 
-        (BigDecimal Value, decimal Decimal, string Format, string Expected)[] cases = [
-            (new BigDecimal(-4, -3), -0.004m, "F2", "0.00"),
-            (new BigDecimal(-4, -3), -0.004m, "N2", "0.00"),
-            (new BigDecimal(-4, -3), -0.004m, "C2", "1$0.00"),
-            (new BigDecimal(-4, -4), -0.0004m, "P1", "0.0 0%"),
-            (new BigDecimal(-4, -1), -0.4m, "F0", "0"),
+        // The exponent of decimal output is zero padded, which BigDecimal output is not.
+        (BigDecimal Value, decimal Decimal, string Format, string DecimalExpected, string Expected)[] cases = [
+            (new BigDecimal(-4, -3), -0.004m, "F2", "0.00", "0.00"),
+            (new BigDecimal(-4, -3), -0.004m, "N2", "0.00", "0.00"),
+            (new BigDecimal(-4, -3), -0.004m, "C2", "1$0.00", "1$0.00"),
+            (new BigDecimal(-4, -4), -0.0004m, "P1", "0.0 0%", "0.0 0%"),
+            (new BigDecimal(-4, -1), -0.4m, "F0", "0", "0"),
 
             // Values that don't round to zero keep the sign, and the digits of the sign are not mistaken for digits of the number.
-            (new BigDecimal(-4, -3), -0.004m, "E1", "-14.0E-1003"),
-            (new BigDecimal(-4, -3), -0.004m, "G", "-10.004"),
-            (new BigDecimal(-5, -3), -0.005m, "C2", "-11$0.01"),
-            (new BigDecimal(-5, -4), -0.0005m, "P1", "-10.1 0%"),
+            (new BigDecimal(-4, -3), -0.004m, "E1", "-14.0E-1003", "-14.0E-13"),
+            (new BigDecimal(-4, -3), -0.004m, "G", "-10.004", "-10.004"),
+            (new BigDecimal(-5, -3), -0.005m, "C2", "-11$0.01", "-11$0.01"),
+            (new BigDecimal(-5, -4), -0.0005m, "P1", "-10.1 0%", "-10.1 0%"),
         ];
 
-        foreach (var (value, d, format, expected) in cases)
+        foreach (var (value, d, format, decimalExpected, expected) in cases)
         {
-            Assert.AreEqual(expected, d.ToString(format, info), $"decimal {d} '{format}'");
+            Assert.AreEqual(decimalExpected, d.ToString(format, info), $"decimal {d} '{format}'");
+            Assert.AreEqual(expected, FormattingParity.FormatLikeBigDecimal(d, format, info), $"decimal without exponent padding {d} '{format}'");
             Assert.AreEqual(expected, value.ToString(format, info), $"{d} '{format}'");
         }
     }
@@ -195,7 +197,7 @@ public class FormattingSymbolDigitTests
 
             foreach (var (mantissa, exponent) in largeValues)
             {
-                string expected = DigitStringOracle.Exponential(mantissa, exponent, 4, 'E', 3, info);
+                string expected = DigitStringOracle.Exponential(mantissa, exponent, 4, 'E', info);
                 FormattingParity.Check(failures, new BigDecimal(mantissa, exponent), "E4", info, expected, name);
 
                 var (m, e) = Oracle.Normalize(mantissa, exponent);

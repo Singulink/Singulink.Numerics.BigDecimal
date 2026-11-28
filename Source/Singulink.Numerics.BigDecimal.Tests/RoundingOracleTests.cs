@@ -245,7 +245,7 @@ public class RoundingOracleTests
         Oracle.AssertValue(1, 3, BigDecimal.Round(999, -1, RoundingMode.ToPositiveInfinity), "Round(999, -1, ToPositiveInfinity)");
         Oracle.AssertValue(1, 50, BigDecimal.RoundToPrecision(new BigDecimal(Oracle.Pow10(100) - 1, -50), 99, RoundingMode.MidpointToEven), "RoundToPrecision(1E50 - 1E-50, 99)");
         Assert.AreEqual("10.0", value.ToString("F1", Invariant));
-        Assert.AreEqual("1.0E+001", value.ToString("E1", Invariant));
+        Assert.AreEqual("1.0E+1", value.ToString("E1", Invariant));
         Assert.AreEqual("10", value.ToString("G2", Invariant));
     }
 

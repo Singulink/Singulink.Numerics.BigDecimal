@@ -4,8 +4,8 @@ using System.Globalization;
 namespace Singulink.Numerics.Tests;
 
 /// <summary>
-/// Validates that formatting produces identical output to <see cref="decimal"/> formatting for all the standard formats where the behavior is expected to
-/// match, across a variety of number format infos.
+/// Validates that formatting produces identical output to <see cref="decimal"/> formatting (apart from the zero padding of scientific notation exponents,
+/// which BigDecimal does not write) for all the standard formats where the behavior is expected to match, across a variety of number format infos.
 /// </summary>
 [PrefixTestClass]
 public class DecimalParityTests
@@ -24,7 +24,7 @@ public class DecimalParityTests
             decimal d = decimal.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture);
             BigDecimal value = d;
 
-            Assert.AreEqual(d.ToString(format, info), value.ToString(format, info), $"value: {s}, format: '{format}', info: {name}");
+            Assert.AreEqual(FormattingParity.FormatLikeBigDecimal(d, format, info), value.ToString(format, info), $"value: {s}, format: '{format}', info: {name}");
         }
     }
 
@@ -43,7 +43,7 @@ public class DecimalParityTests
             string context = $"value: {s}, format: '{format}', info: {name}";
 
             Assert.IsTrue(value.TryFormat(buffer, out int charsWritten, format.AsSpan(), info), context);
-            Assert.AreEqual(d.ToString(format, info), new string(buffer, 0, charsWritten), context);
+            Assert.AreEqual(FormattingParity.FormatLikeBigDecimal(d, format, info), new string(buffer, 0, charsWritten), context);
         }
     }
 
@@ -87,8 +87,9 @@ public class DecimalParityTests
 
             foreach (string format in FormattingTestData.DecimalParityFormats)
             {
-                Assert.AreEqual(d.ToString(format), value.ToString(format), $"format: '{format}'");
-                Assert.AreEqual(d.ToString(format, null), value.ToString(format, null), $"format: '{format}'");
+                var current = NumberFormatInfo.CurrentInfo;
+                Assert.AreEqual(FormattingParity.ToBigDecimalExponent(d.ToString(format), d, format, current), value.ToString(format), $"format: '{format}'");
+                Assert.AreEqual(FormattingParity.ToBigDecimalExponent(d.ToString(format, null), d, format, current), value.ToString(format, null), $"format: '{format}'");
             }
         }
         finally

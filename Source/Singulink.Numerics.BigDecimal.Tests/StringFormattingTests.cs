@@ -26,7 +26,7 @@ public class StringFormattingTests
     public void GeneralWithPrecision()
     {
         Assert.AreEqual("12000", ((BigDecimal)12000m).ToString("G2"));
-        Assert.AreEqual("1.2E+07", ((BigDecimal)12000000.123m).ToString("G2"));
+        Assert.AreEqual("1.2E+7", ((BigDecimal)12000000.123m).ToString("G2"));
 
         Assert.AreEqual("12000.123", ((BigDecimal)12000.123m).ToString("G8"));
         Assert.AreEqual("12000.123", ((BigDecimal)12000.123m).ToString("G10"));
@@ -43,8 +43,8 @@ public class StringFormattingTests
         Assert.AreEqual("0.001", ((BigDecimal)0.00123m).ToString("G1"));
         Assert.AreEqual("-0.001", ((BigDecimal)(-0.00123m)).ToString("G1"));
 
-        Assert.AreEqual("1.23E-08", ((BigDecimal)0.0000000123m).ToString("G3"));
-        Assert.AreEqual("-1E-08", ((BigDecimal)(-0.00000001m)).ToString("G1"));
+        Assert.AreEqual("1.23E-8", ((BigDecimal)0.0000000123m).ToString("G3"));
+        Assert.AreEqual("-1E-8", ((BigDecimal)(-0.00000001m)).ToString("G1"));
     }
 
     [TestMethod]
@@ -119,10 +119,10 @@ public class StringFormattingTests
     {
         var inv = CultureInfo.InvariantCulture;
 
-        Assert.AreEqual("1.2e+07", ((BigDecimal)12000000.123m).ToString("g2", inv));
+        Assert.AreEqual("1.2e+7", ((BigDecimal)12000000.123m).ToString("g2", inv));
         Assert.AreEqual("12000.123", ((BigDecimal)12000.123m).ToString("g", inv));
         Assert.AreEqual("12000.123", ((BigDecimal)12000.123m).ToString("g8", inv));
-        Assert.AreEqual("-1e-08", ((BigDecimal)(-0.00000001m)).ToString("g1", inv));
+        Assert.AreEqual("-1e-8", ((BigDecimal)(-0.00000001m)).ToString("g1", inv));
     }
 
     [TestMethod]
@@ -137,9 +137,9 @@ public class StringFormattingTests
         Assert.AreEqual("0.0005", ((BigDecimal)0.0005m).ToString("G3", inv));
         Assert.AreEqual("12000.123", ((BigDecimal)12000.123m).ToString("G0", inv));
         Assert.AreEqual("12000.123", ((BigDecimal)12000.123m).ToString("G100", inv));
-        Assert.AreEqual("1E+06", ((BigDecimal)1000000m).ToString("G10", inv));
+        Assert.AreEqual("1E+6", ((BigDecimal)1000000m).ToString("G10", inv));
         Assert.AreEqual("100000", ((BigDecimal)100000m).ToString("G10", inv));
-        Assert.AreEqual("1E-06", ((BigDecimal)0.000001m).ToString("G10", inv));
+        Assert.AreEqual("1E-6", ((BigDecimal)0.000001m).ToString("G10", inv));
         Assert.AreEqual("0.00001", ((BigDecimal)0.00001m).ToString("G10", inv));
         Assert.AreEqual("1.23E+10", BigDecimal.Parse("12345678901.5", inv).ToString("G3", inv));
         Assert.AreEqual("0", BigDecimal.Zero.ToString("G5", inv));
@@ -151,30 +151,39 @@ public class StringFormattingTests
     {
         var inv = CultureInfo.InvariantCulture;
 
-        Assert.AreEqual("0.000000E+000", BigDecimal.Zero.ToString("E", inv));
-        Assert.AreEqual("1.000000E+000", BigDecimal.One.ToString("E", inv));
-        Assert.AreEqual("-1.000000E+000", BigDecimal.MinusOne.ToString("E", inv));
-        Assert.AreEqual("1.500000E+000", ((BigDecimal)1.5m).ToString("E", inv));
-        Assert.AreEqual("1.000000E+001", ((BigDecimal)10m).ToString("E", inv));
-        Assert.AreEqual("5.000000E-001", ((BigDecimal)0.5m).ToString("E", inv));
-        Assert.AreEqual("1.234567E+006", ((BigDecimal)1234567m).ToString("E", inv));
-        Assert.AreEqual("1.234568E+007", ((BigDecimal)12345678m).ToString("E", inv));
-        Assert.AreEqual("-1.234568E+007", ((BigDecimal)(-12345678m)).ToString("E", inv));
-        Assert.AreEqual("1.230000E-003", ((BigDecimal)0.00123m).ToString("E", inv));
-        Assert.AreEqual("1.500000e+000", ((BigDecimal)1.5m).ToString("e", inv));
-        Assert.AreEqual("0e+000", BigDecimal.Zero.ToString("e0", inv));
+        Assert.AreEqual("0.000000E+0", BigDecimal.Zero.ToString("E", inv));
+        Assert.AreEqual("1.000000E+0", BigDecimal.One.ToString("E", inv));
+        Assert.AreEqual("-1.000000E+0", BigDecimal.MinusOne.ToString("E", inv));
+        Assert.AreEqual("1.500000E+0", ((BigDecimal)1.5m).ToString("E", inv));
+        Assert.AreEqual("1.000000E+1", ((BigDecimal)10m).ToString("E", inv));
+        Assert.AreEqual("5.000000E-1", ((BigDecimal)0.5m).ToString("E", inv));
+        Assert.AreEqual("1.234567E+6", ((BigDecimal)1234567m).ToString("E", inv));
+        Assert.AreEqual("1.234568E+7", ((BigDecimal)12345678m).ToString("E", inv));
+        Assert.AreEqual("-1.234568E+7", ((BigDecimal)(-12345678m)).ToString("E", inv));
+        Assert.AreEqual("1.230000E-3", ((BigDecimal)0.00123m).ToString("E", inv));
+        Assert.AreEqual("1.500000e+0", ((BigDecimal)1.5m).ToString("e", inv));
+        Assert.AreEqual("0e+0", BigDecimal.Zero.ToString("e0", inv));
 
-        Assert.AreEqual("2E+000", ((BigDecimal)1.5m).ToString("E0", inv));
-        Assert.AreEqual("1E+001", ((BigDecimal)9.5m).ToString("E0", inv));
-        Assert.AreEqual("1.0E+003", ((BigDecimal)999.995m).ToString("E1", inv));
-        Assert.AreEqual("-1.4E-001", ((BigDecimal)(-0.135m)).ToString("E1", inv));
-        Assert.AreEqual("1.2345000000E+004", ((BigDecimal)12345m).ToString("E10", inv));
+        Assert.AreEqual("2E+0", ((BigDecimal)1.5m).ToString("E0", inv));
+        Assert.AreEqual("1E+1", ((BigDecimal)9.5m).ToString("E0", inv));
+        Assert.AreEqual("1.0E+3", ((BigDecimal)999.995m).ToString("E1", inv));
+        Assert.AreEqual("-1.4E-1", ((BigDecimal)(-0.135m)).ToString("E1", inv));
+        Assert.AreEqual("1.2345000000E+4", ((BigDecimal)12345m).ToString("E10", inv));
 
-        Assert.AreEqual("1.000000E+030", BigDecimal.Parse("1E+30", NumberStyles.Float, inv).ToString("E", inv));
-        Assert.AreEqual("1.000000E-030", BigDecimal.Parse("1E-30", NumberStyles.Float, inv).ToString("E", inv));
+        // Exponents have a sign and no leading zeros, unlike those of decimal and double ("1.234560E+003", "1.23E+08"). "G3" of 123456 is "123000" since
+        // the choice of scientific notation does not depend on the exponent digits.
+        Assert.AreEqual("1.234560E+3", ((BigDecimal)1234.56m).ToString("E", inv));
+        Assert.AreEqual("1.23E+3", ((BigDecimal)1234.56m).ToString("E2", inv));
+        Assert.AreEqual("123000", ((BigDecimal)123456m).ToString("G3", inv));
+        Assert.AreEqual("1.23E+8", ((BigDecimal)123456789m).ToString("G3", inv));
+        Assert.AreEqual("1.50E+0", ((BigDecimal)1.5m).ToString("E2", inv));
+        Assert.AreEqual("1.50E-3", ((BigDecimal)0.0015m).ToString("E2", inv));
+
+        Assert.AreEqual("1.000000E+30", BigDecimal.Parse("1E+30", NumberStyles.Float, inv).ToString("E", inv));
+        Assert.AreEqual("1.000000E-30", BigDecimal.Parse("1E-30", NumberStyles.Float, inv).ToString("E", inv));
         Assert.AreEqual("1.000000E+1000", BigDecimal.Parse("1E+1000", NumberStyles.Float, inv).ToString("E", inv));
         Assert.AreEqual("-1.000000E-1000", BigDecimal.Parse("-1E-1000", NumberStyles.Float, inv).ToString("E", inv));
-        Assert.AreEqual("9.99E+099", BigDecimal.Parse("9.99E+99", NumberStyles.Float, inv).ToString("E2", inv));
+        Assert.AreEqual("9.99E+99", BigDecimal.Parse("9.99E+99", NumberStyles.Float, inv).ToString("E2", inv));
         Assert.AreEqual("1.0E+100", BigDecimal.Parse("9.99E+99", NumberStyles.Float, inv).ToString("E1", inv));
     }
 
@@ -263,12 +272,12 @@ public class StringFormattingTests
         Assert.AreEqual("−1.234,57", value.ToString("N", euro));
         Assert.AreEqual("−1.234,57 €", value.ToString("C", euro));
         Assert.AreEqual("−123.456,78 %", value.ToString("P", euro));
-        Assert.AreEqual("−1,234568E+003", value.ToString("E", euro));
+        Assert.AreEqual("−1,234568E+3", value.ToString("E", euro));
         Assert.AreEqual("−1200", value.ToString("G2", euro));
-        Assert.AreEqual("−1,2E+07", FormattingTestData.ParseValue("-12345678.9").ToString("G2", euro));
+        Assert.AreEqual("−1,2E+7", FormattingTestData.ParseValue("-12345678.9").ToString("G2", euro));
         Assert.AreEqual("−0,00012", FormattingTestData.ParseValue("-0.000123").ToString("G2", euro));
-        Assert.AreEqual("−1,2E−08", FormattingTestData.ParseValue("-0.0000000123").ToString("G2", euro));
-        Assert.AreEqual("1,230000E−004", FormattingTestData.ParseValue("0.000123").ToString("E", euro));
+        Assert.AreEqual("−1,2E−8", FormattingTestData.ParseValue("-0.0000000123").ToString("G2", euro));
+        Assert.AreEqual("1,230000E−4", FormattingTestData.ParseValue("0.000123").ToString("E", euro));
 
         value = FormattingTestData.ParseValue("-1234567.891");
         var weird = FormattingTestData.Weird;
@@ -278,9 +287,9 @@ public class StringFormattingTests
         Assert.AreEqual("(12<g>34<g>567<d>8910)", value.ToString("N", weird));
         Assert.AreEqual("(USD 12<cg>345<cg>67<cd>891)", value.ToString("C", weird));
         Assert.AreEqual("pct1<pg>2<pg>3<pg>4<pg>5<pg>6<pg>7<pg>8<pg>9<pd>1neg", value.ToString("P", weird));
-        Assert.AreEqual("neg1<d>234568Epos006", value.ToString("E", weird));
+        Assert.AreEqual("neg1<d>234568Epos6", value.ToString("E", weird));
         Assert.AreEqual("neg1200000", value.ToString("G2", weird));
-        Assert.AreEqual("neg1<d>2Epos07", FormattingTestData.ParseValue("-12345678.9").ToString("G2", weird));
+        Assert.AreEqual("neg1<d>2Epos7", FormattingTestData.ParseValue("-12345678.9").ToString("G2", weird));
         Assert.AreEqual("USD 12<cg>35", FormattingTestData.ParseValue("1234.567").ToString("C0", weird));
         Assert.AreEqual("pct1<pg>2<pg>3<pg>4<pg>5<pg>6<pd>7", FormattingTestData.ParseValue("1234.567").ToString("P", weird));
 
@@ -291,7 +300,7 @@ public class StringFormattingTests
         Assert.AreEqual("12345,68 -", value.ToString("N", trailing));
         Assert.AreEqual("(123,4568 $)", value.ToString("C", trailing));
         Assert.AreEqual("123456,789- %", value.ToString("P", trailing));
-        Assert.AreEqual("-1.234568E+006", value.ToString("E", trailing));
+        Assert.AreEqual("-1.234568E+6", value.ToString("E", trailing));
         Assert.AreEqual("123,4567.89$", FormattingTestData.ParseValue("1234567.891").ToString("C2", trailing));
         Assert.AreEqual("% 123456,789", FormattingTestData.ParseValue("1234567.891").ToString("P", trailing));
     }

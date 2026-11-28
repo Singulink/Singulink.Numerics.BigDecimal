@@ -11,7 +11,8 @@ namespace Singulink.Numerics.Tests;
 /// multi-character string so that a wrong pattern can never produce the expected output by accident.
 /// </summary>
 /// <remarks>
-/// The "F", "N", "C", "P" and "E" formats and "G" without a precision specifier (of normalized values) match <see cref="decimal"/> formatting. "G" with a
+/// The "F", "N", "C", "P" and "E" formats and "G" without a precision specifier (of normalized values) match <see cref="decimal"/> formatting, apart from
+/// the zero padding of the "E" exponent (see <see cref="FormattingParity.ToBigDecimalExponent"/>). "G" with a
 /// precision specifier is not compared: it is documented to choose between decimal form and scientific notation by the number of zeros needed to place the
 /// significant digits, which is not the rule of
 /// <see cref="decimal"/> (see FormattingOracleTests.GeneralNotationChoice).

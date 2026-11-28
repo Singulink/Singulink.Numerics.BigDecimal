@@ -211,7 +211,9 @@ public class FormattingOutputLengthTests
         CheckFalse("G of the longest", () => longest.TryFormat(new char[100], out _, "G".AsSpan(), Invariant));
         CheckFalse("negative of one less", () => new BigDecimal(-1, MaxStringLength - 2).TryFormat(new char[100], out _, default, Invariant));
         CheckFalse("F with the longest precision", () => BigDecimal.One.TryFormat(new char[100], out _, "F1073741789".AsSpan(), Invariant));
-        CheckFalse("E with the longest precision", () => BigDecimal.One.TryFormat(new char[100], out _, "E1073741784".AsSpan(), Invariant));
+
+        // "E" of one is "1." followed by the decimals and "E+0".
+        CheckFalse("E with the longest precision", () => BigDecimal.One.TryFormat(new char[100], out _, "E1073741786".AsSpan(), Invariant));
 
         // "N0" adds a separator for every three digits: 805306344 digits and 268435447 separators.
         CheckFalse("N0 of the longest", () => new BigDecimal(1, 805306343).TryFormat(new char[100], out _, "N0".AsSpan(), Invariant));
@@ -222,7 +224,7 @@ public class FormattingOutputLengthTests
         CheckThrows("negative", () => new BigDecimal(-1, MaxStringLength - 1).ToString());
         CheckThrows("F with one too many decimals", () => BigDecimal.One.ToString("F1073741790", Invariant));
         CheckThrows("F TryFormat", () => BigDecimal.One.TryFormat(new char[100], out _, "F1073741790".AsSpan(), Invariant));
-        CheckThrows("E with one too many decimals", () => BigDecimal.One.ToString("E1073741785", Invariant));
+        CheckThrows("E with one too many decimals", () => BigDecimal.One.ToString("E1073741787", Invariant));
         CheckThrows("E with the largest precision", () => BigDecimal.One.ToString("E2147483647", Invariant));
         CheckThrows("F with the largest precision", () => BigDecimal.One.TryFormat(new char[100], out _, "F2147483647".AsSpan(), Invariant));
         CheckThrows("P of the largest exponent", () => new BigDecimal(1, int.MaxValue).ToString("P", Invariant));

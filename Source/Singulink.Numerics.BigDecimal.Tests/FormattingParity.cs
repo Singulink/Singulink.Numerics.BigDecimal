@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 using System.Text;
 
@@ -69,12 +70,67 @@ internal static class FormattingParity
     }
 
     /// <summary>
-    /// Checks all the formatting entry points against <see cref="decimal"/> formatting of the same value.
+    /// Checks all the formatting entry points against <see cref="decimal"/> formatting of the same value (with the zero padding of its exponent removed, see
+    /// <see cref="ToBigDecimalExponent"/>).
     /// </summary>
     public static void CheckAgainstDecimal(Oracle.Failures failures, BigInteger mantissa, int exponent, string format, NumberFormatInfo info, string context)
     {
         var (value, d) = Create(mantissa, exponent);
-        Check(failures, value, format, info, d.ToString(format, info), context);
+        Check(failures, value, format, info, FormatLikeBigDecimal(d, format, info), context);
+    }
+
+    /// <summary>
+    /// Formats a value of a standard numeric type (<see cref="decimal"/>, <see cref="double"/>...) and converts the output to what <see cref="BigDecimal"/>
+    /// writes for the same value, see <see cref="ToBigDecimalExponent"/>.
+    /// </summary>
+    public static string FormatLikeBigDecimal(IFormattable value, string format, NumberFormatInfo info)
+    {
+        return ToBigDecimalExponent(value.ToString(format, info), value, format, info);
+    }
+
+    /// <summary>
+    /// Removes the zero padding of the scientific notation exponent from the output of a standard numeric type: the standard types write at least three
+    /// exponent digits for "E" and at least two for "G", while <see cref="BigDecimal"/> writes a sign and only the digits the exponent needs. Output without
+    /// an exponent is returned unchanged.
+    /// </summary>
+    /// <param name="output">The output of <paramref name="value"/> formatted with <paramref name="format"/> and <paramref name="info"/>.</param>
+    /// <param name="value">The value that was formatted.</param>
+    /// <param name="format">The format that was used.</param>
+    /// <param name="info">The format info that was used.</param>
+    /// <remarks>
+    /// The exponent is not searched for in <paramref name="output"/>, since the signs, symbols and separators can contain digits and the letter E. Instead
+    /// the value is formatted again with the invariant culture: whether scientific notation is used, the exponent character, the sign of the exponent and its
+    /// padded digits don't depend on the format info, and the invariant output contains no other "E" or "e" (its signs are "+" and "-" and its NaN and
+    /// infinity symbols have no "e"). The exponent is always the end of the output, so <paramref name="output"/> must end with the exponent character, the
+    /// exponent sign of <paramref name="info"/> and the same padded digits, which is checked.
+    /// </remarks>
+    public static string ToBigDecimalExponent(string output, IFormattable value, string format, NumberFormatInfo info)
+    {
+        string invariant = value.ToString(format, Invariant);
+        int index = invariant.LastIndexOfAny(['E', 'e']);
+
+        if (index < 0)
+            return output;
+
+        char exponentChar = invariant[index];
+        char invariantSign = invariant[index + 1];
+        string paddedDigits = invariant.Substring(index + 2);
+
+        if (invariantSign is not ('+' or '-') || paddedDigits.Length is 0 || paddedDigits.Any(c => c is < '0' or > '9'))
+            throw new InvalidOperationException($"Unexpected exponent in the invariant output '{invariant}' of '{format}'.");
+
+        string sign = invariantSign is '-' ? info.NegativeSign : info.PositiveSign;
+        string paddedExponent = exponentChar + sign + paddedDigits;
+
+        if (!output.EndsWith(paddedExponent, StringComparison.Ordinal))
+            throw new InvalidOperationException($"The output '{Escape(output)}' of '{format}' does not end with the exponent '{Escape(paddedExponent)}'.");
+
+        string digits = paddedDigits.TrimStart('0');
+
+        if (digits.Length is 0)
+            digits = "0";
+
+        return output.Substring(0, output.Length - paddedExponent.Length) + exponentChar + sign + digits;
     }
 
     /// <summary>

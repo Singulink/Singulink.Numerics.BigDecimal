@@ -128,11 +128,11 @@ public class ExtremeExponentFormattingTests
                 foreach (char specifier in new[] { 'E', 'e' })
                 {
                     string format = specifier + decimals.ToString(Invariant);
-                    Check(format, DigitStringOracle.Exponential(mantissa, exponent, decimals, specifier, 3, info));
+                    Check(format, DigitStringOracle.Exponential(mantissa, exponent, decimals, specifier, info));
                 }
             }
 
-            Check("E", DigitStringOracle.Exponential(mantissa, exponent, 6, 'E', 3, info));
+            Check("E", DigitStringOracle.Exponential(mantissa, exponent, 6, 'E', info));
 
             foreach (int precision in Precisions)
             {

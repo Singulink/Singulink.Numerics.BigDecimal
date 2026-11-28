@@ -59,9 +59,9 @@ public class FormattingDigitCountRegressionTests
                             ("C", DigitStringOracle.Decimal(mantissa, exponent, 'C', info.CurrencyDecimalDigits, info)),
                             ("P", DigitStringOracle.Decimal(mantissa, exponent, 'P', info.PercentDecimalDigits, info)),
                             ("R", DigitStringOracle.RoundTrip(mantissa, exponent)),
-                            ("E", DigitStringOracle.Exponential(mantissa, exponent, 6, 'E', 3, info)),
-                            ("E10", DigitStringOracle.Exponential(mantissa, exponent, 10, 'E', 3, info)),
-                            ("E" + (length + 6), DigitStringOracle.Exponential(mantissa, exponent, length + 6, 'E', 3, info)),
+                            ("E", DigitStringOracle.Exponential(mantissa, exponent, 6, 'E', info)),
+                            ("E10", DigitStringOracle.Exponential(mantissa, exponent, 10, 'E', info)),
+                            ("E" + (length + 6), DigitStringOracle.Exponential(mantissa, exponent, length + 6, 'E', info)),
                         ];
 
                         // ToString and TryFormat into an exactly sized destination. Exceptions are collected as failures so that a regression reports every
@@ -124,8 +124,8 @@ public class FormattingDigitCountRegressionTests
         Assert.AreEqual("-" + nines.Substring(0, 962) + ".99", DigitStringOracle.Decimal(mantissa, -2, 'G', -1, info));
         Assert.AreEqual("-" + nines.Substring(0, 962) + ".99", DigitStringOracle.Decimal(mantissa, -2, 'F', 2, info));
         Assert.AreEqual("-1" + new string('0', 962), DigitStringOracle.Decimal(mantissa, -2, 'F', 0, info));
-        Assert.AreEqual("-1.000000E+962", DigitStringOracle.Exponential(mantissa, -2, 6, 'E', 3, info));
-        Assert.AreEqual("-9." + nines.Substring(1) + "000000E+961", DigitStringOracle.Exponential(mantissa, -2, 969, 'E', 3, info));
+        Assert.AreEqual("-1.000000E+962", DigitStringOracle.Exponential(mantissa, -2, 6, 'E', info));
+        Assert.AreEqual("-9." + nines.Substring(1) + "000000E+961", DigitStringOracle.Exponential(mantissa, -2, 969, 'E', info));
         Assert.AreEqual("-" + nines + "E-2", DigitStringOracle.RoundTrip(mantissa, -2));
     }
 }

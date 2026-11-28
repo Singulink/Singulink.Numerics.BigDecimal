@@ -101,7 +101,7 @@ public class SpanFormattingTests
         Assert.AreEqual(expected, value.ToString("F1000", info));
         AssertTryFormat(value, "F1000", info, expected);
 
-        expected = "1.23456" + new string('0', 995) + "E+002";
+        expected = "1.23456" + new string('0', 995) + "E+2";
         Assert.AreEqual(expected, value.ToString("E1000", info));
         AssertTryFormat(value, "E1000", info, expected);
 
@@ -146,14 +146,14 @@ public class SpanFormattingTests
 
         Assert.AreEqual("-1,234.57", string.Create(CultureInfo.InvariantCulture, $"{value:N2}"));
         Assert.AreEqual("-1200", string.Create(CultureInfo.InvariantCulture, $"{value:G2}"));
-        Assert.AreEqual("-1.2E+07", string.Create(CultureInfo.InvariantCulture, $"{FormattingTestData.ParseValue("-12345678.9"):G2}"));
+        Assert.AreEqual("-1.2E+7", string.Create(CultureInfo.InvariantCulture, $"{FormattingTestData.ParseValue("-12345678.9"):G2}"));
         Assert.AreEqual("(¤1,234.568)", string.Create(CultureInfo.InvariantCulture, $"{value:C3}"));
         Assert.AreEqual("-1234.5678", string.Create(CultureInfo.InvariantCulture, $"{value}"));
         Assert.AreEqual("[−1.234,568]", string.Create(CultureInfo.InvariantCulture, $"[{value.ToString("N3", FormattingTestData.Euro)}]"));
 
         char[] buffer = new char[32];
         Assert.IsTrue(formattable.TryFormat(buffer, out int charsWritten, "E2".AsSpan(), FormattingTestData.Euro));
-        Assert.AreEqual("−1,23E+003", new string(buffer, 0, charsWritten));
+        Assert.AreEqual("−1,23E+3", new string(buffer, 0, charsWritten));
     }
 
     [TestMethod]

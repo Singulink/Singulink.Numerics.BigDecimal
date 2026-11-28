@@ -377,7 +377,7 @@ public class ArithmeticOracleTests
         Assert.AreEqual("0", zero.ToString(null, Invariant));
         Assert.AreEqual("0", zero.ToString("R", Invariant));
         Assert.AreEqual("0.00", zero.ToString("F2", Invariant));
-        Assert.AreEqual("0.000E+000", zero.ToString("E3", Invariant));
+        Assert.AreEqual("0.000E+0", zero.ToString("E3", Invariant));
         Assert.AreEqual("0", zero.ToString("G5", Invariant));
         Assert.AreEqual("¤0.00", zero.ToString("C", Invariant));
         Assert.AreEqual("0.00 %", zero.ToString("P", Invariant));
