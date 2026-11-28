@@ -36,8 +36,8 @@ namespace Singulink.Numerics;
 /// 1E-2147483648.</para>
 /// <para>
 /// Conversions from floating-point types (<see cref="float"/>/<see cref="double"/>) default to <see cref="FloatConversion.Truncate"/> mode in order to match
-/// the behavior of floating point to <see cref="decimal"/> conversions, but there are several conversion modes available that are each suitable in different
-/// situations. You can use the <see cref="FromSingle(float, FloatConversion)"/> or <see cref="FromDouble(double, FloatConversion)"/> methods to specify a
+/// the behavior of floating point to <see cref="decimal"/> conversions on .NET Framework and .NET 10 and earlier (.NET 11 changed those conversions, see
+/// <see cref="FloatConversion.Truncate"/>), but there are several conversion modes available that are each suitable in different situations. You can use the <see cref="FromSingle(float, FloatConversion)"/> or <see cref="FromDouble(double, FloatConversion)"/> methods to specify a
 /// different conversion mode.</para>
 /// </remarks>
 [DebuggerDisplay("{DebuggerDisplay,nq}")]

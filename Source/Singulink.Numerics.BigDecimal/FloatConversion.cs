@@ -14,9 +14,11 @@ public enum FloatConversion
 
     /// <summary>
     /// Indicates that the floating-point value's minimum number of significant digits should be used, i.e. 7 for <see cref="float"/> and 15 for <see
-    /// cref="double"/>. This matches the conversion behavior of floating-point types to <see cref="decimal"/> values. This mode is fast and produces a
-    /// result that does not contain any extra "junk" digits but does not round-trip properly for all floating-point values and may lose a small amount of
-    /// precision for some values.
+    /// cref="double"/>. This matches the conversion behavior of floating-point types to <see cref="decimal"/> values on .NET Framework and .NET 10 and
+    /// earlier (on .NET 11 those conversions keep the binary value rounded to the precision of <see cref="decimal"/> instead, e.g. <c>(decimal)0.1</c> is
+    /// 0.1000000000000000055511151231 there, which is also what the C# compiler of the .NET 11 SDK produces for constant conversions on any target). This
+    /// mode is fast and produces a result that does not contain any extra "junk" digits but does not round-trip properly for all floating-point values and
+    /// may lose a small amount of precision for some values.
     /// </summary>
     Truncate,
 

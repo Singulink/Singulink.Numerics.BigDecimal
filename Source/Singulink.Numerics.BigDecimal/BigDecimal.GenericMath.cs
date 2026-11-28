@@ -2,7 +2,6 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -119,6 +118,9 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
 
     private static bool TryConvertTo<TOther>(BigDecimal value, ConversionMode mode, [MaybeNullWhen(false)] out TOther result) where TOther : INumberBase<TOther>
     {
+        // Binary floating-point targets are rounded once from the exact value (never through another floating-point type) and produce infinities for out of
+        // range values in every mode, the same as the BCL does for its own conversions to floating-point types.
+
         if (typeof(TOther) == typeof(float))
         {
             result = (TOther)(object)(float)value;
@@ -131,12 +133,12 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
         }
         else if (typeof(TOther) == typeof(Half))
         {
-            // Parsed directly like float and double to avoid double rounding through another floating-point type.
-            result = (TOther)(object)Half.Parse(value.ToString(ToDecimalOrFloatFormat), ToDecimalOrFloatStyle, CultureInfo.InvariantCulture);
+            result = (TOther)(object)BitConverter.UInt16BitsToHalf((ushort)GetBinaryFloatBits(value, BinaryFloatFormat.Half));
             return true;
         }
         else if (typeof(TOther) == typeof(NFloat))
         {
+            // NFloat is a double on 64-bit platforms and a float on 32-bit platforms, so it is converted directly to the underlying type.
             result = (TOther)(object)(NFloat.Size is sizeof(double) ? (NFloat)(double)value : (NFloat)(float)value);
             return true;
         }
