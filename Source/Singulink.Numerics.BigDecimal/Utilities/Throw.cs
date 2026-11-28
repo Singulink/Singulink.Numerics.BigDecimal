@@ -11,6 +11,9 @@ namespace Singulink.Numerics.Utilities
         public static void ArgumentEx(string message, string paramName) => throw new ArgumentException(message, paramName);
 
         [DoesNotReturn]
+        public static T ArgumentEx<T>(string message, string paramName) => throw new ArgumentException(message, paramName);
+
+        [DoesNotReturn]
         public static void ArgumentOutOfRangeEx(string paramName) => throw new ArgumentOutOfRangeException(paramName);
 
         [DoesNotReturn]

@@ -1,4 +1,5 @@
-﻿using Singulink.Enums;
+﻿using System.Numerics;
+using Singulink.Enums;
 using Singulink.Numerics.Utilities;
 
 namespace Singulink.Numerics;
@@ -17,6 +18,12 @@ partial struct BigDecimal
         if (value._exponent >= 0)
             return value;
 
+        // All the digits are fractional so the magnitude is below 1. This also avoids building an enormous power of ten for tiny values. The condition has a
+        // margin of one digit so that it holds even if the stored precision is one digit too low (see CompareTo).
+        if (-(long)value._exponent > value._precision)
+            return Zero;
+
+        // Otherwise the power of ten has at most as many digits as the mantissa (and one more if the stored precision is one digit too low).
         return new BigDecimal(value._mantissa / BigIntegerPow10.Get(-value._exponent), 0);
     }
 #pragma warning restore SA1315
@@ -34,7 +41,7 @@ partial struct BigDecimal
         if (extraDigits <= 0)
             return value;
 
-        return new BigDecimal(value._mantissa / BigIntegerPow10.Get(extraDigits), value._exponent + extraDigits);
+        return Create(value._mantissa / BigIntegerPow10.Get(extraDigits), (long)value._exponent + extraDigits);
     }
 
     /// <summary>
@@ -82,12 +89,27 @@ partial struct BigDecimal
     {
         mode.ThrowIfNotDefined(nameof(mode));
 
-        int extraDigits = -value._exponent - decimals;
+        long extraDigits = -(long)value._exponent - decimals;
 
         if (extraDigits <= 0)
             return value;
 
-        return new BigDecimal(value._mantissa.Divide(BigIntegerPow10.Get(extraDigits), mode), value._exponent + extraDigits);
+        BigInteger mantissa;
+
+        if (extraDigits > value._precision + 1L)
+        {
+            // Every digit is dropped and the scaled value is below 1/10 in magnitude, so every rounding mode rounds it the same way it rounds 1/3 with the
+            // same sign. This avoids building an enormous power of ten for tiny values or very negative decimals. One digit fewer would be enough, but the
+            // condition has a margin of one digit in case the stored precision is one digit too low (see CompareTo).
+            mantissa = new BigInteger(value._mantissa.Sign).Divide(3, mode);
+        }
+        else
+        {
+            mantissa = value._mantissa.Divide(BigIntegerPow10.Get((int)extraDigits), mode);
+        }
+
+        // The result exponent is only out of range if the rounded value is nonzero.
+        return Create(mantissa, -(long)decimals);
     }
 
     /// <summary>
@@ -105,6 +127,6 @@ partial struct BigDecimal
         if (extraDigits <= 0)
             return value;
 
-        return new BigDecimal(value._mantissa.Divide(BigIntegerPow10.Get(extraDigits), mode), value._exponent + extraDigits);
+        return Create(value._mantissa.Divide(BigIntegerPow10.Get(extraDigits), mode), (long)value._exponent + extraDigits);
     }
 }

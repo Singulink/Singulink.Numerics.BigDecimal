@@ -19,7 +19,8 @@ partial struct BigDecimal
     private const NumberStyles FromFloatStyle = NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent | NumberStyles.AllowLeadingSign;
 
     // The largest fixed-width integer value (UInt128.MaxValue) has 39 digits, so any value with more integer digits than that is out of range for every
-    // fixed-width integer type. Conversions to those types substitute this sentinel (with the value's sign) instead of materializing the integer.
+    // fixed-width integer type. Conversions to those types substitute this sentinel (with the value's sign) instead of materializing the integer, for values
+    // with at least two more integer digits so that a stored precision one digit off (see CompareTo) cannot substitute it for a value in range.
     private const int MaxFixedWidthIntegerDigits = 39;
 
     // The number of integer digits in decimal.MaxValue.
@@ -108,11 +109,28 @@ partial struct BigDecimal
     /// </summary>
     public static explicit operator BigInteger(BigDecimal value)
     {
-        // Avoids building a power of ten (which can be enormous or fail for extreme exponents) when the result is known to be zero.
-        if (GetIntegerDigitCount(value) <= 0)
+        // Avoids building a power of ten (which can be enormous or fail for extreme exponents) when the result is known to be zero. The condition has a
+        // margin of one digit so that it holds even if the stored precision is one digit too low (see CompareTo).
+        if (GetIntegerDigitCount(value) < 0)
             return BigInteger.Zero;
 
-        return value._exponent < 0 ? value._mantissa / BigIntegerPow10.Get(-value._exponent) : value._mantissa * BigIntegerPow10.Get(value._exponent);
+        // The value has at least zero integer digits, so a negative exponent is at most the precision in magnitude.
+        if (value._exponent < 0)
+            return value._mantissa / BigIntegerPow10.Get(-value._exponent);
+
+        return value._exponent is 0 ? value._mantissa : value._mantissa * BigIntegerPow10.Get(GetIntegerConversionScale(value));
+    }
+
+    /// <summary>
+    /// Gets the number of places the mantissa is shifted to convert a value with a positive exponent to an integer, or throws <see
+    /// cref="OverflowException"/> if the integer would have more than <see cref="MaxIntegerDigits"/> digits.
+    /// </summary>
+    private static int GetIntegerConversionScale(BigDecimal value)
+    {
+        Debug.Assert(value._exponent >= 0, "exponent must not be negative");
+
+        ThrowIfTooManyDigits(GetIntegerDigitCount(value));
+        return value._exponent;
     }
 
     /// <summary>
@@ -292,7 +310,7 @@ partial struct BigDecimal
                     return trimTrailingZeros ? new BigDecimal(resultMantissa, resultExponent) : new BigDecimal(resultMantissa, resultExponent, digits);
                 }
 
-                resultMantissa = resultMantissa.Divide(BigIntegerPow10.Get(extraDigits));
+                resultMantissa = resultMantissa.Divide(GetPowerOfTen(extraDigits));
                 resultExponent += extraDigits;
                 trimTrailingZeros = true;
             }
@@ -317,7 +335,7 @@ partial struct BigDecimal
     /// </summary>
     private static BigInteger GetFixedWidthIntegerPart(BigDecimal value)
     {
-        if (GetIntegerDigitCount(value) > MaxFixedWidthIntegerDigits)
+        if (GetIntegerDigitCount(value) > MaxFixedWidthIntegerDigits + 1)
             return value._mantissa.Sign < 0 ? -FixedWidthOverflowSentinel : FixedWidthOverflowSentinel;
 
         return (BigInteger)value;

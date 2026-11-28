@@ -149,15 +149,16 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
             else
             {
                 // decimal.MaxValue has 29 integer digits: values with more are always out of range and values with fewer can't overflow, so only values
-                // with exactly 29 need to be compared. This avoids comparisons that materialize enormous values (or fail) for extreme exponents.
+                // with exactly 29 need to be compared. This avoids comparisons that materialize enormous values (or fail) for extreme exponents. The
+                // conditions have a margin of one digit so that they hold even if the stored precision is one digit off (see CompareTo).
 
                 long integerDigits = GetIntegerDigitCount(value);
 
-                if (integerDigits > MaxDecimalIntegerDigits)
+                if (integerDigits > MaxDecimalIntegerDigits + 1)
                 {
                     result = (TOther)(object)(IsNegative(value) ? decimal.MinValue : decimal.MaxValue);
                 }
-                else if (integerDigits < MaxDecimalIntegerDigits)
+                else if (integerDigits < MaxDecimalIntegerDigits - 1)
                 {
                     result = (TOther)(object)(decimal)value;
                 }
@@ -272,7 +273,7 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
     {
         get {
             if (_e.IsZero)
-                _e = Parse("2.7182818284590452353602874713526624977572470936999");
+                _e = Parse("2.7182818284590452353602874713526624977572470937");
 
             return _e;
         }
@@ -325,7 +326,14 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
     int IFloatingPoint<BigDecimal>.GetSignificandByteCount() => _mantissa.GetByteCount();
 
     /// <inheritdoc />
-    static BigDecimal IFloatingPoint<BigDecimal>.Round(BigDecimal x, int digits, MidpointRounding mode) => Round(x, digits, (RoundingMode)mode);
+    static BigDecimal IFloatingPoint<BigDecimal>.Round(BigDecimal x, int digits, MidpointRounding mode)
+    {
+        // MidpointRounding values map directly onto the first RoundingMode values, but the RoundingMode values after those are not MidpointRounding values.
+        if (mode is < MidpointRounding.ToEven or > MidpointRounding.ToPositiveInfinity)
+            Throw.ArgumentOutOfRangeEx(nameof(mode), "Undefined MidpointRounding value.");
+
+        return Round(x, digits, (RoundingMode)mode);
+    }
 
     /// <inheritdoc />
     bool IFloatingPoint<BigDecimal>.TryWriteExponentBigEndian(Span<byte> destination, out int bytesWritten)
@@ -342,13 +350,15 @@ partial struct BigDecimal : IFloatingPoint<BigDecimal>
     /// <inheritdoc />
     bool IFloatingPoint<BigDecimal>.TryWriteSignificandBigEndian(Span<byte> destination, out int bytesWritten)
     {
-        return ((IBinaryInteger<BigInteger>)_mantissa).TryWriteBigEndian(destination, out bytesWritten);
+        // The minimal two's complement bytes, matching GetSignificandByteCount. The IBinaryInteger<BigInteger> writes need a different (larger) byte count
+        // and drop the sign bit of some positive values (i.e. 2147483649 is written as the 4 bytes of -2147483647).
+        return _mantissa.TryWriteBytes(destination, out bytesWritten, isUnsigned: false, isBigEndian: true);
     }
 
     /// <inheritdoc />
     bool IFloatingPoint<BigDecimal>.TryWriteSignificandLittleEndian(Span<byte> destination, out int bytesWritten)
     {
-        return ((IBinaryInteger<BigInteger>)_mantissa).TryWriteLittleEndian(destination, out bytesWritten);
+        return _mantissa.TryWriteBytes(destination, out bytesWritten, isUnsigned: false, isBigEndian: false);
     }
 
     /// <inheritdoc />
