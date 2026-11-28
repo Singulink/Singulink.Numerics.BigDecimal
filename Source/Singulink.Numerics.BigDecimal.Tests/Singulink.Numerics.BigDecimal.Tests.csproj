@@ -1,4 +1,4 @@
-﻿<Project Sdk="MSTest.Sdk/4.5.1">
+﻿<Project Sdk="MSTest.Sdk/4.5.3">
   <PropertyGroup>
     <!-- Test TFMs that cover all TFMs for both BigDecimal and BigIntegerExtensions -->
     <TargetFrameworks>net48;net8.0</TargetFrameworks>
